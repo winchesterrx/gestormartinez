@@ -23,6 +23,7 @@ import {
 } from "@/lib/utils";
 import { exportFichaClientePDF } from "@/lib/exports";
 import { AcessosModal } from "./AcessosModal";
+import { MapsPreview } from "./MapsPreview";
 
 interface Props {
   clienteId: number;
@@ -36,6 +37,13 @@ interface FichaData {
     id: number;
     entidade_nome: string;
     uf: string;
+    cep: string | null;
+    logradouro: string | null;
+    numero: string | null;
+    complemento: string | null;
+    bairro: string | null;
+    cidade: string | null;
+    maps_url: string | null;
     tipo_entidade: string;
     sistema_sigla: string;
     sistema_nome: string;
@@ -260,6 +268,34 @@ export function ClienteFichaDrawer({
                 <InfoBox label="Técnico Responsável" value={c.tecnico_nome || "Não atribuído"} />
                 <InfoBox label="Última Atualização" value={formatDateTimeBR(c.atualizado_em)} />
               </div>
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <span className="text-[11px] font-bold text-slate-500 uppercase block">
+                  Endereço e Localização em Tempo Real (Google Maps)
+                </span>
+                <p className="text-xs text-slate-800">
+                  {[
+                    [c.logradouro, c.numero].filter(Boolean).join(", "),
+                    c.complemento,
+                    c.bairro,
+                    [c.cidade || c.entidade_nome, c.uf].filter(Boolean).join(" / "),
+                    c.cep ? `CEP: ${c.cep}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" • ") || "Endereço ainda não detalhado."}
+                </p>
+                <MapsPreview
+                  nome={c.entidade_nome}
+                  logradouro={c.logradouro}
+                  numero={c.numero}
+                  bairro={c.bairro}
+                  cidade={c.cidade}
+                  uf={c.uf}
+                  cep={c.cep}
+                  mapsUrl={c.maps_url}
+                  height="h-56"
+                />
+              </div>
+
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-4">
                 <span className="text-[11px] font-bold text-slate-500 uppercase">
                   Observações e Particularidades

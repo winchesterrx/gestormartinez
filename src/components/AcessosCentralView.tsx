@@ -1,30 +1,44 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { KeyRound, Search, ExternalLink, ShieldAlert } from "lucide-react";
-import type { AcessoItem, UserSession } from "@/types";
+import { KeyRound, Search, ExternalLink, ShieldAlert, Plus, X } from "lucide-react";
+import type { AcessoItem, ClienteRow, UserSession } from "@/types";
 import { normalizeText, TIPO_ACESSO_LABELS } from "@/lib/utils";
 import { AcessosModal, ValidationBadge } from "./AcessosModal";
 
 export function AcessosCentralView({ user }: { user: UserSession }) {
   const [acessos, setAcessos] = useState<AcessoItem[]>([]);
+  const [clientes, setClientes] = useState<ClienteRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busca, setBusca] = useState("");
   const [fSistema, setFSistema] = useState("TODOS");
   const [fStatus, setFStatus] = useState("TODOS");
+
   const [selected, setSelected] = useState<{
     clienteId: number;
     clienteNome: string;
     sistemaSigla: string;
   } | null>(null);
 
+  // Seletor de cliente para cadastrar novo acesso vinculado
+  const [showPicker, setShowPicker] = useState(false);
+  const [pickerBusca, setPickerBusca] = useState("");
+  const [pickerClienteId, setPickerClienteId] = useState("");
+
   async function load() {
     setLoading(true);
     try {
-      const res = await fetch("/api/acessos");
-      if (res.ok) {
-        const d = await res.json();
+      const [aRes, cRes] = await Promise.all([
+        fetch("/api/acessos"),
+        fetch("/api/clientes?situacao=ATIVO"),
+      ]);
+      if (aRes.ok) {
+        const d = await aRes.json();
         setAcessos(d.acessos || []);
+      }
+      if (cRes.ok) {
+        const cd = await cRes.json();
+        setClientes(cd.clientes || []);
       }
     } finally {
       setLoading(false);
@@ -50,6 +64,25 @@ export function AcessosCentralView({ user }: { user: UserSession }) {
     });
   }, [acessos, busca, fSistema, fStatus]);
 
+  const pickerClientes = useMemo(() => {
+    const q = normalizeText(pickerBusca);
+    if (!q) return clientes;
+    return clientes.filter((c) =>
+      normalizeText(`${c.entidade_nome} ${c.sistema_sigla} ${c.sistema_nome}`).includes(q)
+    );
+  }, [clientes, pickerBusca]);
+
+  function openSelectedClientAccess() {
+    const cli = clientes.find((c) => String(c.id) === pickerClienteId);
+    if (!cli) return;
+    setShowPicker(false);
+    setSelected({
+      clienteId: cli.id,
+      clienteNome: cli.entidade_nome,
+      sistemaSigla: cli.sistema_sigla,
+    });
+  }
+
   if (!user.permissoes.consultar_credenciais) {
     return (
       <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-600 flex flex-col items-center gap-2">
@@ -67,13 +100,90 @@ export function AcessosCentralView({ user }: { user: UserSession }) {
             <KeyRound className="w-5 h-5 text-[#0284C7]" /> Central de Acessos
           </h2>
           <p className="text-xs text-slate-500">
-            Consulta consolidada de servidores, AnyDesks, RDPs e links. Credenciais só são reveladas sob demanda com auditoria.
+            Todos os acessos são vinculados diretamente a um cliente cadastrado. Credenciais criptografadas com AES-256-GCM.
           </p>
         </div>
-        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
-          {filtered.length} registro(s)
-        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+            {filtered.length} registro(s)
+          </span>
+          {user.permissoes.alterar_credenciais && (
+            <button
+              onClick={() => {
+                setPickerBusca("");
+                setPickerClienteId(clientes[0] ? String(clientes[0].id) : "");
+                setShowPicker(true);
+              }}
+              className="px-3.5 py-2 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-lg flex items-center gap-1.5 shadow-sm"
+            >
+              <Plus className="w-4 h-4" /> Novo Acesso (vincular cliente)
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Modal rápido para escolher o Cliente já cadastrado ao criar Novo Acesso */}
+      {showPicker && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#0F294A]">
+                Selecionar Cliente para Novo Acesso
+              </h3>
+              <button
+                onClick={() => setShowPicker(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-500">
+              Escolha o município/cliente já cadastrado ao qual este novo acesso (AnyDesk, RDP, Servidor ou Link) ficará vinculado:
+            </p>
+            {clientes.length === 0 ? (
+              <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                Nenhum cliente ativo cadastrado ainda. Cadastre primeiro um município em Saúde, Ensino, Social ou Biblioteca.
+              </div>
+            ) : (
+              <>
+                <input
+                  type="text"
+                  value={pickerBusca}
+                  onChange={(e) => setPickerBusca(e.target.value)}
+                  placeholder="Filtrar cliente..."
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+                <select
+                  value={pickerClienteId}
+                  onChange={(e) => setPickerClienteId(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  {pickerClientes.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.entidade_nome} ({c.uf}) — {c.sistema_nome} ({c.sistema_sigla})
+                    </option>
+                  ))}
+                </select>
+                <div className="flex justify-end gap-2">
+                  <button
+                    onClick={() => setShowPicker(false)}
+                    className="px-3 py-1.5 text-xs bg-slate-100 rounded-lg"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    disabled={!pickerClienteId}
+                    onClick={openSelectedClientAccess}
+                    className="px-4 py-1.5 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-50 text-white rounded-lg"
+                  >
+                    Continuar para Cadastro do Acesso
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="bg-white rounded-xl border border-slate-200 p-3 flex flex-wrap gap-2">
         <div className="relative flex-1 min-w-[220px]">
@@ -114,7 +224,7 @@ export function AcessosCentralView({ user }: { user: UserSession }) {
           <div className="p-8 text-center text-sm text-slate-500">Carregando...</div>
         ) : filtered.length === 0 ? (
           <div className="p-8 text-center text-xs text-slate-500">
-            Nenhum acesso encontrado.
+            Nenhum acesso encontrado. Clique em &ldquo;+ Novo Acesso (vincular cliente)&rdquo; para cadastrar.
           </div>
         ) : (
           <table className="w-full text-left border-collapse text-xs">
@@ -199,4 +309,3 @@ export function AcessosCentralView({ user }: { user: UserSession }) {
     </div>
   );
 }
-

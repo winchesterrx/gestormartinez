@@ -33,6 +33,13 @@ export async function GET(req: NextRequest) {
     entidade_nome: string;
     entidade_nome_normalizado: string;
     uf: string;
+    cep: string | null;
+    logradouro: string | null;
+    numero: string | null;
+    complemento: string | null;
+    bairro: string | null;
+    cidade: string | null;
+    maps_url: string | null;
     tipo_entidade: string;
     sistema_id: number;
     sistema_sigla: string;
@@ -54,7 +61,8 @@ export async function GET(req: NextRequest) {
   }>(
     `SELECT
        c.id, c.entidade_id, e.nome AS entidade_nome, e.nome_normalizado AS entidade_nome_normalizado,
-       e.uf, e.tipo AS tipo_entidade,
+       e.uf, e.cep, e.logradouro, e.numero, e.complemento, e.bairro, e.cidade, e.maps_url,
+       e.tipo AS tipo_entidade,
        c.sistema_id, s.sigla AS sistema_sigla, s.nome AS sistema_nome,
        c.tipo_aplicacao, c.hospedagem, c.versao_firebird, c.versao_sistema,
        c.tecnico_responsavel_id, t.nome AS tecnico_nome,
@@ -103,6 +111,13 @@ const createClienteSchema = z.object({
   nome: z.string().min(2, "Informe o nome do município ou entidade").max(180).optional(),
   uf: z.string().length(2).default("SP"),
   codigo_ibge: z.string().max(10).optional().nullable(),
+  cep: z.string().max(12).optional().nullable(),
+  logradouro: z.string().max(200).optional().nullable(),
+  numero: z.string().max(30).optional().nullable(),
+  complemento: z.string().max(120).optional().nullable(),
+  bairro: z.string().max(120).optional().nullable(),
+  cidade: z.string().max(120).optional().nullable(),
+  maps_url: z.string().max(500).optional().nullable(),
   tipo_entidade: z
     .enum(["PREFEITURA", "CONSORCIO", "AUTARQUIA", "CAMARA", "INSTITUICAO_PUBLICA", "OUTRO"])
     .default("PREFEITURA"),
@@ -120,6 +135,19 @@ const createClienteSchema = z.object({
   observacoes: z.string().max(4000).optional().nullable(),
   modulos: z
     .record(z.string(), z.enum(["UTILIZA", "NAO_UTILIZA", "A_VERIFICAR", "NAO_SE_APLICA"]))
+    .optional(),
+  contatos: z
+    .array(
+      z.object({
+        nome: z.string().min(2).max(140),
+        cargo: z.string().max(100).optional().nullable(),
+        setor: z.string().max(100).optional().nullable(),
+        telefone: z.string().max(40).optional().nullable(),
+        whatsapp: z.string().max(40).optional().nullable(),
+        email: z.string().max(160).optional().nullable(),
+        observacoes: z.string().max(1000).optional().nullable(),
+      })
+    )
     .optional(),
 });
 
@@ -172,9 +200,22 @@ export async function POST(req: NextRequest) {
           entidadeNome = found.nome;
         } else {
           const [insEnt] = await conn.execute(
-            `INSERT INTO entidades (nome, nome_normalizado, uf, codigo_ibge, tipo)
-             VALUES (?, ?, ?, ?, ?)`,
-            [entidadeNome, norm, ufUpper, d.codigo_ibge || null, d.tipo_entidade]
+            `INSERT INTO entidades (nome, nome_normalizado, uf, codigo_ibge, cep, logradouro, numero, complemento, bairro, cidade, maps_url, tipo)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              entidadeNome,
+              norm,
+              ufUpper,
+              d.codigo_ibge || null,
+              d.cep || null,
+              d.logradouro || null,
+              d.numero || null,
+              d.complemento || null,
+              d.bairro || null,
+              d.cidade || null,
+              d.maps_url || null,
+              d.tipo_entidade,
+            ]
           );
           entidadeId = (insEnt as { insertId: number }).insertId;
         }
@@ -221,6 +262,27 @@ export async function POST(req: NextRequest) {
            VALUES (?, ?, ?, NOW(), ?)`,
           [clienteId, m.id, status, auth.user.id]
         );
+      }
+
+      // Inserir contatos iniciais (pessoas/cargos/telefones) se enviados
+      if (d.contatos && d.contatos.length > 0) {
+        for (const ct of d.contatos) {
+          if (!ct.nome?.trim()) continue;
+          await conn.execute(
+            `INSERT INTO contatos (cliente_id, nome, cargo, setor, telefone, whatsapp, email, observacoes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              clienteId,
+              ct.nome.trim(),
+              ct.cargo || null,
+              ct.setor || null,
+              ct.telefone || null,
+              ct.whatsapp || null,
+              ct.email || null,
+              ct.observacoes || null,
+            ]
+          );
+        }
       }
 
       return { clienteId, entidadeNome };

@@ -24,6 +24,13 @@ export async function GET(
     entidade_nome: string;
     uf: string;
     codigo_ibge: string | null;
+    cep: string | null;
+    logradouro: string | null;
+    numero: string | null;
+    complemento: string | null;
+    bairro: string | null;
+    cidade: string | null;
+    maps_url: string | null;
     tipo_entidade: string;
     sistema_id: number;
     sistema_sigla: string;
@@ -42,7 +49,9 @@ export async function GET(
     criado_em: string;
     atualizado_em: string;
   }>(
-    `SELECT c.*, e.nome AS entidade_nome, e.uf, e.codigo_ibge, e.tipo AS tipo_entidade,
+    `SELECT c.*, e.nome AS entidade_nome, e.uf, e.codigo_ibge,
+            e.cep, e.logradouro, e.numero, e.complemento, e.bairro, e.cidade, e.maps_url,
+            e.tipo AS tipo_entidade,
             s.sigla AS sistema_sigla, s.nome AS sistema_nome, t.nome AS tecnico_nome
      FROM clientes c
      JOIN entidades e ON e.id = c.entidade_id
@@ -134,6 +143,13 @@ export async function GET(
 const updateSchema = z.object({
   nome: z.string().min(2).max(180).optional(),
   uf: z.string().length(2).optional(),
+  cep: z.string().max(12).nullable().optional(),
+  logradouro: z.string().max(200).nullable().optional(),
+  numero: z.string().max(30).nullable().optional(),
+  complemento: z.string().max(120).nullable().optional(),
+  bairro: z.string().max(120).nullable().optional(),
+  cidade: z.string().max(120).nullable().optional(),
+  maps_url: z.string().max(500).nullable().optional(),
   tipo_aplicacao: z.enum(["WEB", "DESKTOP", "HIBRIDO", "A_VERIFICAR"]).optional(),
   hospedagem: z.enum(["SERVIDOR_PROPRIO", "DATA_CENTER_FIORILLI", "A_VERIFICAR"]).optional(),
   versao_firebird: z.enum(["5.0", "3.0", "2.5", "NAO_INFORMADO", "A_VERIFICAR"]).optional(),
@@ -223,11 +239,29 @@ export async function PATCH(
     });
   }
 
+  const entFields: string[] = [];
+  const entParams: unknown[] = [];
   if (d.uf) {
-    await execute("UPDATE entidades SET uf = ? WHERE id = ?", [
-      d.uf.toUpperCase(),
-      current.entidade_id,
-    ]);
+    entFields.push("uf = ?");
+    entParams.push(d.uf.toUpperCase());
+  }
+  for (const [col, val] of [
+    ["cep", d.cep],
+    ["logradouro", d.logradouro],
+    ["numero", d.numero],
+    ["complemento", d.complemento],
+    ["bairro", d.bairro],
+    ["cidade", d.cidade],
+    ["maps_url", d.maps_url],
+  ] as [string, string | null | undefined][]) {
+    if (val !== undefined) {
+      entFields.push(`${col} = ?`);
+      entParams.push(val || null);
+    }
+  }
+  if (entFields.length > 0) {
+    entParams.push(current.entidade_id);
+    await execute(`UPDATE entidades SET ${entFields.join(", ")} WHERE id = ?`, entParams);
   }
 
   const fields: string[] = ["versao = versao + 1", "atualizado_por = ?"];

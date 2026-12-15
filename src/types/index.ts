@@ -45,6 +45,13 @@ export interface ClienteRow {
   entidade_nome: string;
   entidade_nome_normalizado: string;
   uf: string;
+  cep?: string | null;
+  logradouro?: string | null;
+  numero?: string | null;
+  complemento?: string | null;
+  bairro?: string | null;
+  cidade?: string | null;
+  maps_url?: string | null;
   tipo_entidade: string;
   sistema_id: number;
   sistema_sigla: "SIS" | "SIE" | "SAS" | "SBB";

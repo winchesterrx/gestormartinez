@@ -24,6 +24,13 @@ export const SCHEMA_STATEMENTS: string[] = [
     nome_normalizado VARCHAR(180) NOT NULL,
     uf CHAR(2) NOT NULL DEFAULT 'SP',
     codigo_ibge VARCHAR(10) NULL,
+    cep VARCHAR(12) NULL,
+    logradouro VARCHAR(200) NULL,
+    numero VARCHAR(30) NULL,
+    complemento VARCHAR(120) NULL,
+    bairro VARCHAR(120) NULL,
+    cidade VARCHAR(120) NULL,
+    maps_url VARCHAR(500) NULL,
     tipo ENUM('PREFEITURA','CONSORCIO','AUTARQUIA','CAMARA','INSTITUICAO_PUBLICA','OUTRO') NOT NULL DEFAULT 'PREFEITURA',
     situacao ENUM('ATIVO','INATIVO') NOT NULL DEFAULT 'ATIVO',
     criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -458,6 +465,28 @@ export async function runMigrations(externalConn?: mysql.Connection) {
     console.log("Executando migrações no MySQL...");
     for (const stmt of SCHEMA_STATEMENTS) {
       await conn.execute(stmt);
+    }
+
+    // Migrações incrementais seguras (ADD COLUMN se não existir)
+    const entidadeCols: [string, string][] = [
+      ["cep", "VARCHAR(12) NULL"],
+      ["logradouro", "VARCHAR(200) NULL"],
+      ["numero", "VARCHAR(30) NULL"],
+      ["complemento", "VARCHAR(120) NULL"],
+      ["bairro", "VARCHAR(120) NULL"],
+      ["cidade", "VARCHAR(120) NULL"],
+      ["maps_url", "VARCHAR(500) NULL"],
+    ];
+    for (const [col, def] of entidadeCols) {
+      const [colRows] = await conn.execute(
+        `SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'entidades' AND COLUMN_NAME = ?`,
+        [col]
+      );
+      const exists = Number((colRows as { cnt: number }[])[0]?.cnt || 0) > 0;
+      if (!exists) {
+        await conn.execute(`ALTER TABLE entidades ADD COLUMN ${col} ${def}`);
+      }
     }
 
     // Seed Sistemas
