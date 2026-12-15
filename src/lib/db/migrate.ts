@@ -358,6 +358,22 @@ export const SCHEMA_STATEMENTS: string[] = [
     valor TEXT NOT NULL,
     descricao VARCHAR(255) NULL,
     atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS avisos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    titulo VARCHAR(180) NOT NULL,
+    conteudo TEXT NULL,
+    imagem_url LONGTEXT NULL,
+    tipo ENUM('INFO','ALERTA','URGENTE','SUCESSO') NOT NULL DEFAULT 'INFO',
+    fixado TINYINT(1) NOT NULL DEFAULT 0,
+    ativo TINYINT(1) NOT NULL DEFAULT 1,
+    autor_id INT NULL,
+    autor_nome VARCHAR(140) NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_aviso_ativo (ativo, fixado, criado_em),
+    CONSTRAINT fk_aviso_autor FOREIGN KEY (autor_id) REFERENCES usuarios(id) ON DELETE SET NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 

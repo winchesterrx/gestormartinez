@@ -64,11 +64,20 @@ export async function GET() {
       "SELECT valor FROM configuracoes WHERE chave = 'mensagem_rotina_diaria'"
     );
 
+    const avisos = await query(`
+      SELECT id, titulo, conteudo, imagem_url, tipo, fixado, autor_nome, criado_em
+      FROM avisos
+      WHERE ativo = 1
+      ORDER BY fixado DESC, criado_em DESC
+      LIMIT 12
+    `);
+
     return NextResponse.json({
       kpi: kpi || {},
       sistemas,
       tecnicos,
       atalhos,
+      avisos,
       mensagemRotina:
         rotinaCfg?.valor ||
         "Verifique diariamente o Webmail e o Gestor Fiorilli. Mantenha as bases de teste atualizadas.",

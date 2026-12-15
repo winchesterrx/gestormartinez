@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   LayoutDashboard,
   HeartPulse,
@@ -20,15 +20,18 @@ import {
   Search,
   Menu,
   X,
-  ChevronLeft,
-  ChevronRight,
+  PanelLeftClose,
+  PanelLeftOpen,
   Lock,
+  Plus,
+  ShieldCheck,
 } from "lucide-react";
 import type { ActiveView, ModuloItem, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { AuthScreen } from "./AuthScreen";
 import { DashboardView } from "./DashboardView";
 import { SistemaTableView } from "./SistemaTableView";
 import { ClienteFichaDrawer } from "./ClienteFichaDrawer";
+import { ClienteFormModal } from "./ClienteFormModal";
 import { AcessosCentralView } from "./AcessosCentralView";
 import {
   EquipeView,
@@ -39,6 +42,30 @@ import {
 } from "./OperationalViews";
 import { HistoricoView, ImportacaoView, AdministracaoView } from "./AdminViews";
 
+const VIEW_TITLES: Record<ActiveView, { title: string; subtitle: string }> = {
+  dashboard: { title: "Visão Geral", subtitle: "Painel gerencial e mural do suporte" },
+  SIS: { title: "Saúde — SIS / SISWEB", subtitle: "Municípios, módulos e infraestrutura" },
+  SIE: { title: "Ensino — SIE / SIEWEB", subtitle: "Municípios, módulos e infraestrutura" },
+  SAS: { title: "Assistência Social — SAS", subtitle: "Municípios, módulos e infraestrutura" },
+  SBB: { title: "Biblioteca — SBB", subtitle: "Municípios, módulos e infraestrutura" },
+  acessos: { title: "Central de Acessos", subtitle: "Servidores, AnyDesk, RDP e links" },
+  equipe: { title: "Equipe Técnica", subtitle: "Responsabilidades e distribuição" },
+  pendencias: { title: "Pendências", subtitle: "Demandas internas e chamados Fiorilli" },
+  visitas: { title: "Visitas e Treinamentos", subtitle: "Histórico de atendimentos" },
+  conhecimento: { title: "Base de Conhecimento", subtitle: "Procedimentos e scripts SQL" },
+  "bases-teste": { title: "Bases de Teste", subtitle: "Controle de atualização de homologação" },
+  historico: { title: "Histórico e Auditoria", subtitle: "Registro de operações no sistema" },
+  importacao: { title: "Importação", subtitle: "Migração de HTML legado e Favoritos" },
+  administracao: { title: "Administração", subtitle: "Usuários, perfis, módulos e atalhos" },
+};
+
+const ROLE_LABELS: Record<string, string> = {
+  ADMIN: "Administrador",
+  LIDER: "Líder",
+  TECNICO: "Técnico",
+  CONSULTA: "Consulta",
+};
+
 export function AppShell() {
   const [authLoading, setAuthLoading] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
@@ -46,17 +73,25 @@ export function AppShell() {
   const [version, setVersion] = useState("1.0.0");
 
   const [view, setView] = useState<ActiveView>("dashboard");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [sistemas, setSistemas] = useState<SistemaItem[]>([]);
   const [modulos, setModulos] = useState<ModuloItem[]>([]);
   const [tecnicos, setTecnicos] = useState<TecnicoItem[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const [fichaClienteId, setFichaClienteId] = useState<number | null>(null);
   const [initialTecFilter, setInitialTecFilter] = useState<number | null>(null);
 
-  // Pesquisa global
+  // Novo Município Global (acessível direto pelo Navbar e pelo Header!)
+  const [showSystemPicker, setShowSystemPicker] = useState(false);
+  const [globalNewClientSys, setGlobalNewClientSys] = useState<
+    "SIS" | "SIE" | "SAS" | "SBB" | null
+  >(null);
+
+  // Pesquisa global + atalho Ctrl+K
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [globalQuery, setGlobalQuery] = useState("");
   const [searchResults, setSearchResults] = useState<{
     clientes: { id: number; entidade_nome: string; sistema_sigla: string; situacao: string }[];
@@ -69,6 +104,38 @@ export function AppShell() {
   const [senhaAtual, setSenhaAtual] = useState("");
   const [novaSenha, setNovaSenha] = useState("");
   const [pwdMsg, setPwdMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("cm_sidebar_open");
+      if (saved === "0") setSidebarOpen(false);
+    } catch {
+      // ignora
+    }
+  }, []);
+
+  function toggleSidebar() {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("cm_sidebar_open", next ? "1" : "0");
+      } catch {
+        // ignora
+      }
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   async function checkAuth() {
     setAuthLoading(true);
@@ -120,6 +187,18 @@ export function AppShell() {
     }, 250);
     return () => clearTimeout(timer);
   }, [globalQuery]);
+
+  function openGlobalNewClient(defaultSigla?: "SIS" | "SIE" | "SAS" | "SBB") {
+    if (defaultSigla) {
+      setGlobalNewClientSys(defaultSigla);
+      return;
+    }
+    if (view === "SIS" || view === "SIE" || view === "SAS" || view === "SBB") {
+      setGlobalNewClientSys(view);
+      return;
+    }
+    setShowSystemPicker(true);
+  }
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -217,71 +296,124 @@ export function AppShell() {
     ? modulos.filter((m) => m.sistema_id === activeSistema.id && m.ativo === 1)
     : [];
 
+  const globalTargetSys = globalNewClientSys
+    ? sistemas.find((s) => s.sigla === globalNewClientSys)
+    : null;
+  const globalTargetMods = globalTargetSys
+    ? modulos.filter((m) => m.sistema_id === globalTargetSys.id && m.ativo === 1)
+    : [];
+
+  const pageMeta = VIEW_TITLES[view] || VIEW_TITLES.dashboard;
+  const initials = user.nome
+    .split(" ")
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
   return (
     <div className="min-h-screen flex bg-[#F1F5F9]">
-      {/* Sidebar Desktop */}
+      {/* Sidebar Desktop (Recolhível com transição suave) */}
       <aside
-        className={`hidden md:flex flex-col bg-[#0F294A] text-slate-200 transition-all duration-200 shrink-0 ${
-          sidebarCollapsed ? "w-16" : "w-60"
+        className={`hidden md:flex flex-col bg-gradient-to-b from-[#0B1F3A] to-[#0F294A] text-slate-200 transition-all duration-200 shrink-0 border-r border-slate-800/80 ${
+          sidebarOpen ? "w-64" : "w-[72px]"
         }`}
       >
-        <div className="h-14 px-3.5 flex items-center justify-between border-b border-slate-800">
-          {!sidebarCollapsed && (
-            <div className="min-w-0">
-              <p className="text-[10px] font-bold tracking-widest text-sky-300 uppercase truncate">
-                FIORILLI | MARTINEZ
-              </p>
-              <p className="text-xs font-bold text-white truncate">
-                Central Técnica
-              </p>
+        {/* Logo */}
+        <div className="h-16 px-3.5 flex items-center justify-between border-b border-white/10">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-[#0284C7] flex items-center justify-center shrink-0 shadow-sm">
+              <ShieldCheck className="w-5 h-5 text-white" />
             </div>
-          )}
-          <button
-            onClick={() => setSidebarCollapsed((v) => !v)}
-            className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300"
-            title={sidebarCollapsed ? "Expandir menu" : "Recolher menu"}
-          >
-            {sidebarCollapsed ? (
-              <ChevronRight className="w-4 h-4" />
-            ) : (
-              <ChevronLeft className="w-4 h-4" />
+            {sidebarOpen && (
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold tracking-widest text-sky-300 uppercase truncate">
+                  FIORILLI | MARTINEZ
+                </p>
+                <p className="text-xs font-bold text-white truncate">
+                  Central Técnica
+                </p>
+              </div>
             )}
-          </button>
+          </div>
         </div>
 
-        <nav className="flex-1 py-3 px-2 space-y-0.5 overflow-y-auto">
+        {/* Botão de Ação Rápida: + Novo Município direto no Navbar */}
+        {user.permissoes.cadastrar_clientes && (
+          <div className="px-2.5 pt-3 pb-1">
+            <button
+              onClick={() => openGlobalNewClient()}
+              title="Cadastrar Novo Município / Cliente"
+              className={`w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#0284C7] hover:bg-sky-500 text-white text-xs font-bold shadow-sm transition-colors`}
+            >
+              <Plus className="w-4 h-4 shrink-0" />
+              {sidebarOpen && <span className="truncate">Novo Município</span>}
+            </button>
+          </div>
+        )}
+
+        {/* Navegação */}
+        <nav className="flex-1 py-2 px-2.5 space-y-0.5 overflow-y-auto">
           {navItems
             .filter((i) => !i.hidden)
-            .map((item) => (
-              <React.Fragment key={item.id}>
-                {item.section && !sidebarCollapsed && (
-                  <div className="px-2.5 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    {item.section}
-                  </div>
-                )}
-                <button
-                  onClick={() => setView(item.id)}
-                  title={item.label}
-                  className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors ${
-                    view === item.id
-                      ? "bg-[#0284C7] text-white font-semibold shadow-sm"
-                      : "text-slate-300 hover:bg-white/10 hover:text-white"
-                  }`}
-                >
-                  <span className="shrink-0">{item.icon}</span>
-                  {!sidebarCollapsed && <span className="truncate">{item.label}</span>}
-                </button>
-              </React.Fragment>
-            ))}
+            .map((item) => {
+              const active = view === item.id;
+              return (
+                <React.Fragment key={item.id}>
+                  {item.section && sidebarOpen && (
+                    <div className="px-2.5 pt-3.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400/90">
+                      {item.section}
+                    </div>
+                  )}
+                  {item.section && !sidebarOpen && (
+                    <div className="my-2 border-t border-white/10" />
+                  )}
+                  <button
+                    onClick={() => setView(item.id)}
+                    title={item.label}
+                    className={`w-full flex items-center ${
+                      sidebarOpen ? "gap-2.5 px-3" : "justify-center px-0"
+                    } py-2 rounded-xl text-xs font-medium transition-all ${
+                      active
+                        ? "bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/10"
+                        : "text-slate-300 hover:bg-white/10 hover:text-white"
+                    }`}
+                  >
+                    <span className="shrink-0">{item.icon}</span>
+                    {sidebarOpen && <span className="truncate">{item.label}</span>}
+                  </button>
+                </React.Fragment>
+              );
+            })}
         </nav>
 
-        <div className="p-2 border-t border-slate-800">
+        {/* Rodapé do Sidebar */}
+        <div className="p-2.5 border-t border-white/10 space-y-1">
+          <button
+            onClick={toggleSidebar}
+            title={sidebarOpen ? "Recolher menu lateral" : "Expandir menu lateral"}
+            className={`w-full flex items-center ${
+              sidebarOpen ? "gap-2.5 px-3" : "justify-center px-0"
+            } py-2 rounded-xl text-xs text-slate-300 hover:bg-white/10 hover:text-white transition-colors`}
+          >
+            {sidebarOpen ? (
+              <>
+                <PanelLeftClose className="w-4 h-4 shrink-0" />
+                <span>Recolher menu</span>
+              </>
+            ) : (
+              <PanelLeftOpen className="w-4 h-4 shrink-0" />
+            )}
+          </button>
           <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-slate-300 hover:bg-red-500/20 hover:text-red-200 transition-colors"
+            title="Sair"
+            className={`w-full flex items-center ${
+              sidebarOpen ? "gap-2.5 px-3" : "justify-center px-0"
+            } py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-red-500/20 hover:text-red-200 transition-colors`}
           >
             <LogOut className="w-4 h-4 shrink-0" />
-            {!sidebarCollapsed && <span>Sair</span>}
+            {sidebarOpen && <span>Sair</span>}
           </button>
         </div>
       </aside>
@@ -290,12 +422,25 @@ export function AppShell() {
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
           <div className="w-64 bg-[#0F294A] text-white flex flex-col h-full shadow-2xl">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-800">
-              <span className="text-xs font-bold">FIORILLI | MARTINEZ</span>
+            <div className="h-16 px-4 flex items-center justify-between border-b border-white/10">
+              <span className="text-xs font-bold tracking-wide">FIORILLI | MARTINEZ</span>
               <button onClick={() => setMobileMenuOpen(false)}>
                 <X className="w-5 h-5" />
               </button>
             </div>
+            {user.permissoes.cadastrar_clientes && (
+              <div className="p-3 border-b border-white/10">
+                <button
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    openGlobalNewClient();
+                  }}
+                  className="w-full py-2 px-3 rounded-xl bg-[#0284C7] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" /> Novo Município
+                </button>
+              </div>
+            )}
             <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
               {navItems
                 .filter((i) => !i.hidden)
@@ -307,7 +452,9 @@ export function AppShell() {
                       setMobileMenuOpen(false);
                     }}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs ${
-                      view === item.id ? "bg-[#0284C7] text-white font-semibold" : "text-slate-200"
+                      view === item.id
+                        ? "bg-[#0284C7] text-white font-semibold"
+                        : "text-slate-200"
                     }`}
                   >
                     {item.icon}
@@ -331,34 +478,56 @@ export function AppShell() {
 
       {/* Área Principal */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Cabeçalho */}
-        <header className="h-14 bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-3 sticky top-0 z-30">
+        {/* Header Moderno Corporativo */}
+        <header className="h-16 bg-white/95 backdrop-blur border-b border-slate-200/90 px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          {/* Esquerda: Toggle Navbar (Desktop + Mobile) + Título da Página */}
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden p-1.5 rounded-lg hover:bg-slate-100 text-slate-700"
+              title="Abrir menu"
+              className="md:hidden p-2 rounded-xl hover:bg-slate-100 text-slate-700 border border-slate-200"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4" />
             </button>
-            <div className="hidden lg:block">
-              <h1 className="text-sm font-bold text-[#0F294A] leading-tight">
-                Central de Gestão Técnica — FIORILLI | MARTINEZ &amp; CARVALHO
-              </h1>
+            <button
+              onClick={toggleSidebar}
+              title={sidebarOpen ? "Fechar menu lateral" : "Abrir menu lateral"}
+              className="hidden md:flex p-2 rounded-xl hover:bg-slate-100 text-slate-600 border border-slate-200/80 transition-colors"
+            >
+              {sidebarOpen ? (
+                <PanelLeftClose className="w-4 h-4" />
+              ) : (
+                <PanelLeftOpen className="w-4 h-4" />
+              )}
+            </button>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm sm:text-base font-bold text-[#0F294A] truncate leading-tight">
+                  {pageMeta.title}
+                </h1>
+                <span className="hidden xl:inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                  v{version}
+                </span>
+              </div>
+              <p className="hidden sm:block text-[11px] text-slate-500 truncate">
+                {pageMeta.subtitle}
+              </p>
             </div>
           </div>
 
-          {/* Pesquisa Global */}
-          <div className="relative flex-1 max-w-md">
+          {/* Centro: Pesquisa Global */}
+          <div className="relative flex-1 max-w-md hidden sm:block">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
             <input
+              ref={searchInputRef}
               type="text"
               value={globalQuery}
               onChange={(e) => setGlobalQuery(e.target.value)}
-              placeholder="Pesquisa global: município, artigo ou pendência..."
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0284C7]"
+              placeholder="Pesquisar município, artigo ou pendência... (Ctrl+K)"
+              className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:bg-white focus:ring-2 focus:ring-[#0284C7] transition-all"
             />
             {searchResults && (
-              <div className="absolute left-0 right-0 top-10 bg-white border border-slate-200 rounded-xl shadow-2xl p-3 z-50 max-h-80 overflow-y-auto text-xs space-y-3">
+              <div className="absolute left-0 right-0 top-11 bg-white border border-slate-200 rounded-xl shadow-2xl p-3 z-50 max-h-80 overflow-y-auto text-xs space-y-3">
                 <div className="flex justify-between items-center">
                   <span className="text-[10px] font-bold uppercase text-slate-400">
                     Resultados da pesquisa
@@ -421,39 +590,63 @@ export function AppShell() {
             )}
           </div>
 
-          {/* Usuário + Versão */}
-          <div className="flex items-center gap-2.5 shrink-0">
-            <span className="hidden sm:inline-block text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-500">
-              v{version}
-            </span>
-            <button
-              onClick={() => setShowPwdModal(true)}
-              title="Alterar minha senha"
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
-            >
-              <Lock className="w-4 h-4" />
-            </button>
-            <div className="text-right leading-tight">
-              <p className="text-xs font-bold text-slate-800">{user.nome}</p>
-              <p className="text-[10px] font-semibold text-[#0284C7]">{user.perfil}</p>
+          {/* Direita: Botão Novo Município + Perfil do Usuário */}
+          <div className="flex items-center gap-2 shrink-0">
+            {user.permissoes.cadastrar_clientes && (
+              <button
+                onClick={() => openGlobalNewClient()}
+                className="hidden lg:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0284C7] hover:bg-[#0369A1] text-white text-xs font-semibold shadow-sm transition-colors"
+              >
+                <Plus className="w-3.5 h-3.5" /> Novo Município
+              </button>
+            )}
+
+            <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+              <div className="w-8 h-8 rounded-full bg-[#0F294A] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                {initials}
+              </div>
+              <div className="hidden md:block text-left leading-tight">
+                <p className="text-xs font-bold text-slate-800">{user.nome}</p>
+                <p className="text-[10px] font-semibold text-[#0284C7]">
+                  {ROLE_LABELS[user.perfil] || user.perfil}
+                </p>
+              </div>
+              <button
+                onClick={() => setShowPwdModal(true)}
+                title="Alterar minha senha"
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+              >
+                <Lock className="w-4 h-4" />
+              </button>
+              <button
+                onClick={handleLogout}
+                title="Sair da Central"
+                className="p-1.5 rounded-lg hover:bg-red-50 text-slate-500 hover:text-red-600"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
             </div>
           </div>
         </header>
 
-        {/* Conteúdo */}
-        <main className="flex-1 p-4 sm:p-5 max-w-[1600px] w-full mx-auto">
+        {/* Conteúdo Principal */}
+        <main className="flex-1 p-4 sm:p-6 max-w-[1600px] w-full mx-auto">
           {view === "dashboard" && (
             <DashboardView
+              user={user}
+              refreshKey={refreshKey}
               onNavigate={(v) => setView(v)}
               onSelectTecnico={(tecId) => {
                 setInitialTecFilter(tecId);
                 setView("SIS");
               }}
+              onOpenNewClient={(sigla) => openGlobalNewClient(sigla)}
             />
           )}
 
           {activeSistema && (
             <SistemaTableView
+              key={`${activeSistema.sigla}-${refreshKey}`}
               sistema={activeSistema}
               modulos={activeSistemaModulos}
               tecnicos={tecnicos}
@@ -487,6 +680,63 @@ export function AppShell() {
           )}
         </main>
       </div>
+
+      {/* Modal: Escolher Sistema antes de abrir Novo Município global */}
+      {showSystemPicker && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-md p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#0F294A]">
+                Em qual sistema deseja cadastrar o Município?
+              </h3>
+              <button
+                onClick={() => setShowSystemPicker(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {sistemas.map((s) => (
+                <button
+                  key={s.id}
+                  onClick={() => {
+                    setShowSystemPicker(false);
+                    setGlobalNewClientSys(s.sigla);
+                  }}
+                  className="p-3.5 rounded-xl border border-slate-200 hover:border-[#0284C7] hover:bg-sky-50/40 text-left transition-all"
+                >
+                  <span
+                    className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full text-white mb-1.5"
+                    style={{ backgroundColor: s.cor }}
+                  >
+                    {s.sigla}
+                  </span>
+                  <p className="text-sm font-bold text-slate-900">{s.nome}</p>
+                  <p className="text-[11px] text-slate-500">{s.descricao}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Global de Novo Município */}
+      {globalTargetSys && (
+        <ClienteFormModal
+          sistemaSigla={globalTargetSys.sigla}
+          sistemaNome={globalTargetSys.nome}
+          modulos={globalTargetMods}
+          tecnicos={tecnicos}
+          onClose={() => setGlobalNewClientSys(null)}
+          onSaved={() => {
+            const targetSigla = globalTargetSys.sigla;
+            setGlobalNewClientSys(null);
+            setRefreshKey((k) => k + 1);
+            setView(targetSigla);
+          }}
+        />
+      )}
 
       {/* Drawer Ficha Completa */}
       {fichaClienteId && (
@@ -552,4 +802,3 @@ export function AppShell() {
     </div>
   );
 }
-

@@ -122,6 +122,17 @@ export interface AtalhoItem {
   ordem: number;
 }
 
+export interface AvisoItem {
+  id: number;
+  titulo: string;
+  conteudo: string | null;
+  imagem_url: string | null;
+  tipo: "INFO" | "ALERTA" | "URGENTE" | "SUCESSO";
+  fixado: number;
+  autor_nome: string;
+  criado_em: string;
+}
+
 export type ActiveView =
   | "dashboard"
   | "SIS"

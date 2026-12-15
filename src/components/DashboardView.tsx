@@ -17,12 +17,30 @@ import {
   KeyRound,
   Building2,
   ArrowRight,
+  Megaphone,
+  Plus,
+  Trash2,
+  Pin,
+  Image as ImageIcon,
+  X,
+  Upload,
 } from "lucide-react";
-import type { ActiveView, AtalhoItem, SistemaItem, TecnicoItem } from "@/types";
+import type {
+  ActiveView,
+  AtalhoItem,
+  AvisoItem,
+  SistemaItem,
+  TecnicoItem,
+  UserSession,
+} from "@/types";
+import { formatDateTimeBR } from "@/lib/utils";
 
 interface DashboardProps {
+  user: UserSession;
+  refreshKey?: number;
   onNavigate: (view: ActiveView) => void;
   onSelectTecnico: (tecId: number) => void;
+  onOpenNewClient: (defaultSigla?: "SIS" | "SIE" | "SAS" | "SBB") => void;
 }
 
 interface DashboardData {
@@ -30,6 +48,7 @@ interface DashboardData {
   sistemas: SistemaItem[];
   tecnicos: TecnicoItem[];
   atalhos: AtalhoItem[];
+  avisos: AvisoItem[];
   mensagemRotina: string;
 }
 
@@ -40,43 +59,288 @@ const SYS_ICON: Record<string, React.ReactNode> = {
   SBB: <BookOpen className="w-6 h-6" />,
 };
 
-export function DashboardView({ onNavigate, onSelectTecnico }: DashboardProps) {
+const AVISO_STYLES: Record<
+  AvisoItem["tipo"],
+  { border: string; bg: string; badge: string; label: string }
+> = {
+  INFO: {
+    border: "border-sky-200",
+    bg: "bg-sky-50/60",
+    badge: "bg-sky-600 text-white",
+    label: "Informativo",
+  },
+  ALERTA: {
+    border: "border-amber-300",
+    bg: "bg-amber-50/70",
+    badge: "bg-amber-500 text-white",
+    label: "Atenção",
+  },
+  URGENTE: {
+    border: "border-red-300",
+    bg: "bg-red-50/70",
+    badge: "bg-red-600 text-white",
+    label: "Urgente",
+  },
+  SUCESSO: {
+    border: "border-emerald-300",
+    bg: "bg-emerald-50/70",
+    badge: "bg-emerald-600 text-white",
+    label: "Novidade",
+  },
+};
+
+export function DashboardView({
+  user,
+  refreshKey,
+  onNavigate,
+  onSelectTecnico,
+  onOpenNewClient,
+}: DashboardProps) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Modal de Novo Aviso (Admin / Líder)
+  const canPostAviso = user.perfil === "ADMIN" || user.perfil === "LIDER";
+  const [showAvisoModal, setShowAvisoModal] = useState(false);
+  const [avTitulo, setAvTitulo] = useState("");
+  const [avConteudo, setAvConteudo] = useState("");
+  const [avTipo, setAvTipo] = useState<AvisoItem["tipo"]>("INFO");
+  const [avFixado, setAvFixado] = useState(false);
+  const [avImagem, setAvImagem] = useState("");
+  const [avSaving, setAvSaving] = useState(false);
+  const [avError, setAvError] = useState<string | null>(null);
+  const [zoomImage, setZoomImage] = useState<string | null>(null);
+
+  async function loadDashboard() {
+    try {
+      const res = await fetch("/api/dashboard");
+      if (res.ok) {
+        setData(await res.json());
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
   useEffect(() => {
-    fetch("/api/dashboard")
-      .then((r) => r.json())
-      .then((d) => setData(d))
-      .finally(() => setLoading(false));
-  }, []);
+    loadDashboard();
+  }, [refreshKey]);
+
+  function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1_500_000) {
+      setAvError("A imagem deve ter no máximo 1,5 MB.");
+      return;
+    }
+    setAvError(null);
+    const reader = new FileReader();
+    reader.onload = () => setAvImagem(String(reader.result || ""));
+    reader.readAsDataURL(file);
+  }
+
+  async function handlePublishAviso(e: React.FormEvent) {
+    e.preventDefault();
+    setAvError(null);
+    setAvSaving(true);
+    try {
+      const res = await fetch("/api/avisos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          titulo: avTitulo,
+          conteudo: avConteudo || null,
+          imagem_url: avImagem || null,
+          tipo: avTipo,
+          fixado: avFixado,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setAvError(d.error || "Erro ao publicar aviso.");
+        return;
+      }
+      setAvTitulo("");
+      setAvConteudo("");
+      setAvImagem("");
+      setAvTipo("INFO");
+      setAvFixado(false);
+      setShowAvisoModal(false);
+      await loadDashboard();
+    } finally {
+      setAvSaving(false);
+    }
+  }
+
+  async function handleDeleteAviso(id: number) {
+    if (!confirm("Remover este aviso do mural do suporte?")) return;
+    await fetch(`/api/avisos?id=${id}`, { method: "DELETE" });
+    await loadDashboard();
+  }
 
   if (loading || !data) {
     return (
-      <div className="p-6 text-sm text-slate-500">
+      <div className="p-8 text-sm text-slate-500">
         Carregando indicadores gerenciais...
       </div>
     );
   }
 
   const k = data.kpi;
+  const avisos = data.avisos || [];
 
   return (
-    <div className="space-y-5">
-      {/* Mensagem de rotina diária — visível, discreta e objetiva */}
-      <div className="bg-amber-50 border border-amber-200/80 rounded-lg px-4 py-2.5 flex items-center gap-3 text-amber-950">
-        <Bell className="w-4 h-4 text-amber-600 shrink-0" />
-        <p className="text-xs sm:text-sm font-medium">{data.mensagemRotina}</p>
+    <div className="space-y-6">
+      {/* Banner de Rotina + Ações Rápidas */}
+      <div className="bg-gradient-to-r from-[#0F294A] via-[#13335C] to-[#0F294A] text-white rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-300/30 flex items-center justify-center shrink-0">
+            <Bell className="w-5 h-5 text-amber-300" />
+          </div>
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
+              Rotina Diária do Suporte
+            </p>
+            <p className="text-sm font-medium text-white/95 mt-0.5">
+              {data.mensagemRotina}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {user.permissoes.cadastrar_clientes && (
+            <button
+              onClick={() => onOpenNewClient()}
+              className="px-3.5 py-2 text-xs font-semibold bg-[#0284C7] hover:bg-sky-500 text-white rounded-lg flex items-center gap-1.5 shadow-sm transition-colors"
+            >
+              <Plus className="w-4 h-4" /> Novo Município
+            </button>
+          )}
+          {canPostAviso && (
+            <button
+              onClick={() => setShowAvisoModal(true)}
+              className="px-3.5 py-2 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 rounded-lg flex items-center gap-1.5 transition-colors"
+            >
+              <Megaphone className="w-3.5 h-3.5 text-amber-300" /> Publicar Aviso
+            </button>
+          )}
+        </div>
       </div>
+
+      {/* Mural de Avisos da Coordenação (com Texto e Imagens) */}
+      {(avisos.length > 0 || canPostAviso) && (
+        <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-3.5">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-lg bg-sky-50 text-[#0284C7] flex items-center justify-center">
+                <Megaphone className="w-4 h-4" />
+              </div>
+              <div>
+                <h2 className="text-sm font-bold text-[#0F294A]">
+                  Mural de Avisos do Suporte
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Comunicados, orientações e imagens publicadas pela coordenação
+                </p>
+              </div>
+            </div>
+            {canPostAviso && (
+              <button
+                onClick={() => setShowAvisoModal(true)}
+                className="px-3 py-1.5 text-xs font-semibold bg-[#0F294A] hover:bg-[#163A66] text-white rounded-lg flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" /> Novo Aviso
+              </button>
+            )}
+          </div>
+
+          {avisos.length === 0 ? (
+            <div className="border border-dashed border-slate-200 rounded-xl p-5 text-center text-xs text-slate-500">
+              Nenhum aviso publicado no momento. Clique em <strong>&ldquo;+ Novo Aviso&rdquo;</strong> para deixar um comunicado com texto ou imagem para toda a equipe de suporte.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {avisos.map((av) => {
+                const st = AVISO_STYLES[av.tipo] || AVISO_STYLES.INFO;
+                return (
+                  <article
+                    key={av.id}
+                    className={`rounded-xl border ${st.border} ${st.bg} p-4 flex flex-col justify-between gap-3 transition-shadow hover:shadow-md`}
+                  >
+                    <div className="space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${st.badge}`}
+                          >
+                            {st.label}
+                          </span>
+                          {Boolean(av.fixado) && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-white inline-flex items-center gap-1">
+                              <Pin className="w-2.5 h-2.5" /> Fixado
+                            </span>
+                          )}
+                        </div>
+                        {canPostAviso && (
+                          <button
+                            onClick={() => handleDeleteAviso(av.id)}
+                            title="Remover aviso"
+                            className="p-1 text-slate-400 hover:text-red-600 rounded"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <h3 className="text-sm font-bold text-slate-900 leading-snug">
+                        {av.titulo}
+                      </h3>
+
+                      {av.conteudo && (
+                        <p className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+                          {av.conteudo}
+                        </p>
+                      )}
+
+                      {av.imagem_url && (
+                        <button
+                          type="button"
+                          onClick={() => setZoomImage(av.imagem_url!)}
+                          className="block w-full overflow-hidden rounded-lg border border-slate-200 bg-white group"
+                          title="Clique para ampliar a imagem"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={av.imagem_url}
+                            alt={av.titulo}
+                            className="w-full max-h-48 object-cover group-hover:scale-[1.02] transition-transform"
+                          />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200/70 flex items-center justify-between text-[10px] text-slate-500">
+                      <span className="font-semibold text-slate-700">
+                        Por {av.autor_nome}
+                      </span>
+                      <span>{formatDateTimeBR(av.criado_em)}</span>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 4 Cartões Principais dos Sistemas */}
       <section>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-bold text-[#0F294A] uppercase tracking-wide">
+          <h2 className="text-xs font-bold text-[#0F294A] uppercase tracking-wider">
             Sistemas Atendidos
           </h2>
           <span className="text-xs text-slate-500">
-            Clique em um sistema para abrir a matriz de clientes e módulos
+            Selecione um sistema para abrir a matriz de municípios e módulos
           </span>
         </div>
 
@@ -85,48 +349,49 @@ export function DashboardView({ onNavigate, onSelectTecnico }: DashboardProps) {
             <button
               key={sys.id}
               onClick={() => onNavigate(sys.sigla)}
-              className="group text-left bg-white rounded-xl border border-slate-200 hover:border-slate-300 shadow-sm hover:shadow transition-all p-4 flex flex-col justify-between"
+              className="group text-left bg-white rounded-2xl border border-slate-200 hover:border-slate-300 shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col justify-between"
             >
-              <div>
-                <div className="flex items-start justify-between mb-3">
-                  <div
-                    className="w-11 h-11 rounded-lg flex items-center justify-center text-white"
-                    style={{ backgroundColor: sys.cor }}
-                  >
-                    {SYS_ICON[sys.sigla] || <Building2 className="w-5 h-5" />}
-                  </div>
-                  <span
-                    className="text-[11px] font-bold px-2 py-0.5 rounded-full text-white"
-                    style={{ backgroundColor: sys.cor }}
-                  >
-                    {sys.sigla}
-                  </span>
-                </div>
-
-                <h3 className="text-base font-bold text-slate-900 group-hover:text-[#0284C7] transition-colors">
-                  {sys.nome.toUpperCase()} — {sys.sigla}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">{sys.descricao}</p>
-              </div>
-
-              <div className="mt-4 pt-3 border-t border-slate-100">
-                <div className="flex items-baseline justify-between">
-                  <div>
-                    <span className="text-2xl font-bold text-slate-900">
-                      {sys.total_ativos ?? 0}
-                    </span>
-                    <span className="text-xs text-slate-500 ml-1.5">
-                      ativos
+              <div className="h-1.5 w-full" style={{ backgroundColor: sys.cor }} />
+              <div className="p-4 flex-1 flex flex-col justify-between">
+                <div>
+                  <div className="flex items-start justify-between mb-3">
+                    <div
+                      className="w-11 h-11 rounded-xl flex items-center justify-center text-white shadow-sm"
+                      style={{ backgroundColor: sys.cor }}
+                    >
+                      {SYS_ICON[sys.sigla] || <Building2 className="w-5 h-5" />}
+                    </div>
+                    <span
+                      className="text-[11px] font-bold px-2.5 py-0.5 rounded-full text-white"
+                      style={{ backgroundColor: sys.cor }}
+                    >
+                      {sys.sigla}
                     </span>
                   </div>
-                  <span className="text-xs font-medium text-[#0284C7] flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                    Abrir tabela <ArrowRight className="w-3.5 h-3.5" />
-                  </span>
+
+                  <h3 className="text-base font-bold text-slate-900 group-hover:text-[#0284C7] transition-colors">
+                    {sys.nome.toUpperCase()} — {sys.sigla}
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">{sys.descricao}</p>
                 </div>
-                <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-[11px] text-slate-500">
-                  <span>Web: {sys.total_web ?? 0}</span>
-                  <span>Desktop: {sys.total_desktop ?? 0}</span>
-                  <span>DC Fiorilli: {sys.total_datacenter ?? 0}</span>
+
+                <div className="mt-4 pt-3 border-t border-slate-100">
+                  <div className="flex items-baseline justify-between">
+                    <div>
+                      <span className="text-2xl font-extrabold text-slate-900">
+                        {sys.total_ativos ?? 0}
+                      </span>
+                      <span className="text-xs text-slate-500 ml-1.5">ativos</span>
+                    </div>
+                    <span className="text-xs font-semibold text-[#0284C7] flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                      Abrir tabela <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-[11px] text-slate-500">
+                    <span>Web: {sys.total_web ?? 0}</span>
+                    <span>Desktop: {sys.total_desktop ?? 0}</span>
+                    <span>DC Fiorilli: {sys.total_datacenter ?? 0}</span>
+                  </div>
                 </div>
               </div>
             </button>
@@ -135,26 +400,26 @@ export function DashboardView({ onNavigate, onSelectTecnico }: DashboardProps) {
       </section>
 
       {/* Equipe Técnica — SEMPRE abaixo dos cartões dos sistemas */}
-      <section className="bg-white rounded-xl border border-slate-200 p-4">
+      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-bold text-[#0F294A] uppercase tracking-wide">
+          <h2 className="text-xs font-bold text-[#0F294A] uppercase tracking-wider">
             Equipe Técnica
           </h2>
           <button
             onClick={() => onNavigate("equipe")}
-            className="text-xs font-medium text-[#0284C7] hover:underline"
+            className="text-xs font-semibold text-[#0284C7] hover:underline"
           >
-            Ver detalhes da equipe
+            Gerenciar equipe
           </button>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2.5">
           {data.tecnicos.map((tec) => (
             <button
               key={tec.id}
               onClick={() => onSelectTecnico(tec.id)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 transition-colors text-left"
+              className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 transition-colors text-left"
             >
-              <span className="w-6 h-6 rounded-full bg-[#0F294A] text-white text-[11px] font-bold flex items-center justify-center">
+              <span className="w-7 h-7 rounded-full bg-[#0F294A] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                 {tec.nome
                   .split(" ")
                   .map((p) => p[0])
@@ -162,7 +427,7 @@ export function DashboardView({ onNavigate, onSelectTecnico }: DashboardProps) {
                   .join("")}
               </span>
               <div>
-                <p className="text-xs font-semibold text-slate-800 leading-tight">
+                <p className="text-xs font-bold text-slate-800 leading-tight">
                   {tec.nome}
                 </p>
                 <p className="text-[10px] text-slate-500">
@@ -227,15 +492,15 @@ export function DashboardView({ onNavigate, onSelectTecnico }: DashboardProps) {
         />
       </section>
 
-      {/* Atalhos Rápidos — Na página inicial */}
-      <section className="bg-white rounded-xl border border-slate-200 p-4">
+      {/* Atalhos Rápidos */}
+      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-bold text-[#0F294A] uppercase tracking-wide">
+          <h2 className="text-xs font-bold text-[#0F294A] uppercase tracking-wider">
             Atalhos Rápidos
           </h2>
           <button
             onClick={() => onNavigate("bases-teste")}
-            className="text-xs text-slate-500 hover:text-[#0284C7] flex items-center gap-1"
+            className="text-xs font-medium text-slate-500 hover:text-[#0284C7] flex items-center gap-1"
           >
             <HardDrive className="w-3.5 h-3.5" /> Controle de Bases de Teste
           </button>
@@ -247,10 +512,10 @@ export function DashboardView({ onNavigate, onSelectTecnico }: DashboardProps) {
               href={a.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-start justify-between gap-3 p-3 rounded-lg border border-slate-200 hover:border-[#0284C7] hover:bg-sky-50/40 transition-colors"
+              className="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-slate-200 hover:border-[#0284C7] hover:bg-sky-50/40 transition-colors"
             >
               <div>
-                <p className="text-sm font-semibold text-slate-900">{a.titulo}</p>
+                <p className="text-sm font-bold text-slate-900">{a.titulo}</p>
                 {a.descricao && (
                   <p className="text-xs text-slate-500 mt-0.5 line-clamp-2">
                     {a.descricao}
@@ -262,6 +527,181 @@ export function DashboardView({ onNavigate, onSelectTecnico }: DashboardProps) {
           ))}
         </div>
       </section>
+
+      {/* Modal: Publicar Aviso com Texto e/ou Imagem (Admin / Líder) */}
+      {showAvisoModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handlePublishAviso}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden"
+          >
+            <div className="bg-[#0F294A] text-white px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Megaphone className="w-5 h-5 text-amber-300" />
+                <div>
+                  <h3 className="text-sm font-bold">Publicar Aviso no Dashboard</h3>
+                  <p className="text-[11px] text-slate-300">
+                    Visível imediatamente para toda a equipe de suporte
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAvisoModal(false)}
+                className="p-1 hover:bg-white/10 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-3.5">
+              {avError && (
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {avError}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Título do Aviso *
+                </label>
+                <input
+                  required
+                  value={avTitulo}
+                  onChange={(e) => setAvTitulo(e.target.value)}
+                  placeholder="Ex.: Nova versão do SISWEB liberada / Atenção ao prazo do e-SUS"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Tipo / Destaque
+                  </label>
+                  <select
+                    value={avTipo}
+                    onChange={(e) => setAvTipo(e.target.value as AvisoItem["tipo"])}
+                    className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="INFO">Informativo (Azul)</option>
+                    <option value="ALERTA">Atenção (Amarelo)</option>
+                    <option value="URGENTE">Urgente (Vermelho)</option>
+                    <option value="SUCESSO">Novidade (Verde)</option>
+                  </select>
+                </div>
+                <div className="flex items-end pb-2">
+                  <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={avFixado}
+                      onChange={(e) => setAvFixado(e.target.checked)}
+                    />
+                    Fixar no topo do mural
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mensagem / Texto do Aviso
+                </label>
+                <textarea
+                  rows={3}
+                  value={avConteudo}
+                  onChange={(e) => setAvConteudo(e.target.value)}
+                  placeholder="Escreva as orientações ou comunicado para os técnicos..."
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Imagem (opcional — envie do computador ou cole um link)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <label className="px-3 py-2 text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0">
+                    <Upload className="w-3.5 h-3.5" /> Enviar Imagem
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      onChange={handleImageUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <div className="relative flex-1">
+                    <ImageIcon className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                    <input
+                      type="text"
+                      value={avImagem.startsWith("data:") ? "(Imagem carregada do computador)" : avImagem}
+                      onChange={(e) => setAvImagem(e.target.value)}
+                      placeholder="ou cole uma URL https://..."
+                      className="w-full pl-8 pr-3 py-2 text-xs border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+                {avImagem && (
+                  <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={avImagem}
+                      alt="Prévia do aviso"
+                      className="w-full max-h-40 object-contain"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setAvImagem("")}
+                      className="absolute top-1.5 right-1.5 p-1 bg-slate-900/70 text-white rounded-full"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAvisoModal(false)}
+                  className="px-4 py-2 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={avSaving}
+                  className="px-5 py-2 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 text-white rounded-lg"
+                >
+                  {avSaving ? "Publicando..." : "Publicar Aviso"}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Lightbox para ampliar imagem do aviso */}
+      {zoomImage && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 flex items-center justify-center p-4"
+          onClick={() => setZoomImage(null)}
+        >
+          <div className="relative max-w-4xl max-h-[90vh]">
+            <button
+              onClick={() => setZoomImage(null)}
+              className="absolute -top-3 -right-3 p-1.5 bg-white text-slate-900 rounded-full shadow-lg"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={zoomImage}
+              alt="Imagem ampliada"
+              className="max-w-full max-h-[85vh] rounded-xl shadow-2xl"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -285,9 +725,9 @@ function KpiCard({
   return (
     <Tag
       onClick={onClick}
-      className={`text-left bg-white rounded-xl border p-3.5 transition-colors ${
+      className={`text-left bg-white rounded-2xl border p-3.5 shadow-sm transition-all ${
         highlight ? "border-red-300 bg-red-50/40" : "border-slate-200"
-      } ${onClick ? "hover:border-[#0284C7] cursor-pointer" : ""}`}
+      } ${onClick ? "hover:border-[#0284C7] hover:shadow cursor-pointer" : ""}`}
     >
       <div className="flex items-center justify-between mb-1.5">
         <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight">
@@ -295,11 +735,14 @@ function KpiCard({
         </span>
         {icon}
       </div>
-      <div className="text-lg font-bold text-slate-900">{value}</div>
-      <div className={`text-[11px] mt-0.5 ${highlight ? "text-red-600 font-medium" : "text-slate-500"}`}>
+      <div className="text-lg font-extrabold text-slate-900">{value}</div>
+      <div
+        className={`text-[11px] mt-0.5 ${
+          highlight ? "text-red-600 font-medium" : "text-slate-500"
+        }`}
+      >
         {sub}
       </div>
     </Tag>
   );
 }
-
