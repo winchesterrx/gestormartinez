@@ -96,3 +96,4 @@ export async function DELETE(req: NextRequest) {
   await execute("DELETE FROM visitas_treinamentos WHERE id = ?", [id]);
   return NextResponse.json({ ok: true });
 }
+

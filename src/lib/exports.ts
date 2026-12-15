@@ -242,3 +242,4 @@ export function exportFichaClientePDF(opts: {
 
   doc.save(`Ficha_${opts.cliente.entidade_nome.replace(/\s+/g, "_")}_${opts.cliente.sistema_sigla}.pdf`);
 }
+

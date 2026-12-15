@@ -12,3 +12,4 @@
 - Ficha completa do cliente com 7 abas e exportação de resumo PDF sem credenciais.
 - Exportação corporativa em **PDF (paisagem)** e **Excel (.xlsx)** por sistema.
 - Módulos operacionais: Central de Acessos, Equipe Técnica, Pendências (Lista + Kanban), Visitas e Treinamentos, Base de Conhecimento (com alerta de SQL destrutivo), Bases de Teste, Histórico/Auditoria, Importação Administrativa (HTML V19/V21 e Favoritos) e Administração.
+

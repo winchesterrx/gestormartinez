@@ -143,3 +143,4 @@ export async function POST(
 
   return NextResponse.json({ ok: true, id: res.insertId }, { status: 201 });
 }
+

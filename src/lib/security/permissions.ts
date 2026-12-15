@@ -118,3 +118,4 @@ export function resolvePermissions(
     return base;
   }
 }
+

@@ -57,3 +57,4 @@ Aplicação web corporativa interna desenvolvida em **Next.js 15 (React 19 + Typ
    - Clique em **Deploy**. A Vercel fornecerá HTTPS automático!
 
 > **Atenção (UOL Host):** Certifique-se de que o painel da UOL Host permite conexões externas ao MySQL a partir dos IPs da Vercel (ou acesso externo liberado para o usuário do banco).
+

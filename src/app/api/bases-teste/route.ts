@@ -121,3 +121,4 @@ export async function DELETE(req: NextRequest) {
   await execute("DELETE FROM bases_teste WHERE id = ?", [id]);
   return NextResponse.json({ ok: true });
 }
+

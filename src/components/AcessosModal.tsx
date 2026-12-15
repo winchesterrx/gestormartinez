@@ -790,3 +790,4 @@ export function ValidationBadge({ status }: { status: string }) {
     </span>
   );
 }
+

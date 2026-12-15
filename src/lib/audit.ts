@@ -49,3 +49,4 @@ export async function logAudit(entry: AuditEntry): Promise<void> {
     console.error("[AUDIT ERROR]", err);
   }
 }
+

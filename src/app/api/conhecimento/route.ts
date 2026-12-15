@@ -116,3 +116,4 @@ export async function DELETE(req: NextRequest) {
   await execute("UPDATE base_conhecimento SET situacao = 'INATIVO' WHERE id = ?", [id]);
   return NextResponse.json({ ok: true });
 }
+

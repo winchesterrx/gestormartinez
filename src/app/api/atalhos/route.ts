@@ -59,3 +59,4 @@ export async function DELETE(req: NextRequest) {
   await execute("DELETE FROM atalhos WHERE id = ?", [id]);
   return NextResponse.json({ ok: true });
 }
+

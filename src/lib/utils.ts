@@ -99,3 +99,4 @@ export const VALIDACAO_ACESSO_LABELS: Record<string, string> = {
   INDISPONIVEL: "Indisponível",
   INATIVO: "Inativo",
 };
+

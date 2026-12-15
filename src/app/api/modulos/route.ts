@@ -66,3 +66,4 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({ ok: true, id: res.insertId }, { status: 201 });
 }
+

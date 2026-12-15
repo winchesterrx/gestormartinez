@@ -67,3 +67,4 @@ export async function DELETE(req: NextRequest) {
   await execute("DELETE FROM contatos WHERE id = ?", [contatoId]);
   return NextResponse.json({ ok: true });
 }
+

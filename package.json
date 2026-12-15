@@ -14,7 +14,7 @@
     "jspdf-autotable": "^3.8.4",
     "lucide-react": "^0.468.0",
     "mysql2": "^3.11.5",
-    "next": "15.1.6",
+    "next": "^15.5.29",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "xlsx": "^0.18.5",

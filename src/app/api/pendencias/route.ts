@@ -157,3 +157,4 @@ export async function DELETE(req: NextRequest) {
   await execute("DELETE FROM pendencias WHERE id = ?", [id]);
   return NextResponse.json({ ok: true });
 }
+

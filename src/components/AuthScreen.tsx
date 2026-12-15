@@ -207,3 +207,4 @@ export function AuthScreen({ needsSetup, version, onAuthenticated }: AuthScreenP
     </div>
   );
 }
+
