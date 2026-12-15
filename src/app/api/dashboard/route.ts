@@ -1,0 +1,83 @@
+import { NextResponse } from "next/server";
+import { requireAuth } from "@/lib/security/auth";
+import { query, queryOne } from "@/lib/db/pool";
+
+export async function GET() {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
+
+  try {
+    const kpi = await queryOne<Record<string, number>>(`
+      SELECT
+        (SELECT COUNT(DISTINCT entidade_id) FROM clientes WHERE situacao = 'ATIVO') AS municipios_unicos,
+        (SELECT COUNT(*) FROM clientes) AS total_vinculos,
+        (SELECT COUNT(*) FROM clientes WHERE situacao = 'ATIVO') AS clientes_ativos,
+        (SELECT COUNT(*) FROM clientes WHERE situacao = 'INATIVO') AS clientes_inativos,
+        (SELECT COUNT(*) FROM clientes WHERE situacao = 'ATIVO' AND tipo_aplicacao = 'WEB') AS sistemas_web,
+        (SELECT COUNT(*) FROM clientes WHERE situacao = 'ATIVO' AND tipo_aplicacao = 'DESKTOP') AS sistemas_desktop,
+        (SELECT COUNT(*) FROM clientes WHERE situacao = 'ATIVO' AND hospedagem = 'SERVIDOR_PROPRIO') AS servidor_proprio,
+        (SELECT COUNT(*) FROM clientes WHERE situacao = 'ATIVO' AND hospedagem = 'DATA_CENTER_FIORILLI') AS data_center,
+        (SELECT COUNT(*) FROM clientes WHERE situacao = 'ATIVO' AND versao_firebird = '5.0') AS fb_50,
+        (SELECT COUNT(*) FROM clientes WHERE situacao = 'ATIVO' AND versao_firebird = '3.0') AS fb_30,
+        (SELECT COUNT(*) FROM clientes WHERE situacao = 'ATIVO' AND versao_firebird = '2.5') AS fb_25,
+        (SELECT COUNT(*) FROM clientes WHERE situacao = 'ATIVO' AND versao_firebird IN ('NAO_INFORMADO','A_VERIFICAR')) AS fb_nao_informado,
+        (SELECT COUNT(*) FROM acessos WHERE situacao = 'ATIVO' AND status_validacao IN ('A_VERIFICAR','DESATUALIZADO')) AS acessos_pendentes,
+        (SELECT COUNT(*) FROM pendencias WHERE status NOT IN ('CONCLUIDA','CANCELADA')) AS pendencias_abertas,
+        (SELECT COUNT(*) FROM pendencias WHERE status NOT IN ('CONCLUIDA','CANCELADA') AND prazo IS NOT NULL AND prazo < CURDATE()) AS pendencias_vencidas,
+        (SELECT COUNT(*) FROM bases_teste WHERE situacao IN ('DESATUALIZADA','A_VERIFICAR') OR (prazo_revisao IS NOT NULL AND prazo_revisao < CURDATE())) AS bases_teste_atencao
+    `);
+
+    const sistemas = await query(`
+      SELECT
+        s.id, s.sigla, s.nome, s.nome_completo, s.descricao, s.icone, s.cor, s.ordem,
+        COUNT(CASE WHEN c.situacao = 'ATIVO' THEN 1 END) AS total_ativos,
+        COUNT(CASE WHEN c.situacao = 'INATIVO' THEN 1 END) AS total_inativos,
+        COUNT(CASE WHEN c.situacao = 'ATIVO' AND c.tipo_aplicacao = 'WEB' THEN 1 END) AS total_web,
+        COUNT(CASE WHEN c.situacao = 'ATIVO' AND c.tipo_aplicacao = 'DESKTOP' THEN 1 END) AS total_desktop,
+        COUNT(CASE WHEN c.situacao = 'ATIVO' AND c.hospedagem = 'DATA_CENTER_FIORILLI' THEN 1 END) AS total_datacenter,
+        COUNT(CASE WHEN c.situacao = 'ATIVO' AND c.hospedagem = 'SERVIDOR_PROPRIO' THEN 1 END) AS total_proprio
+      FROM sistemas s
+      LEFT JOIN clientes c ON c.sistema_id = s.id
+      WHERE s.ativo = 1
+      GROUP BY s.id
+      ORDER BY s.ordem ASC
+    `);
+
+    const tecnicos = await query(`
+      SELECT
+        t.id, t.nome, t.cargo, t.email, t.sistemas_atendidos, t.situacao,
+        (SELECT COUNT(*) FROM clientes c WHERE c.tecnico_responsavel_id = t.id AND c.situacao = 'ATIVO') AS total_clientes,
+        (SELECT COUNT(*) FROM pendencias p WHERE p.responsavel_id = t.id AND p.status NOT IN ('CONCLUIDA','CANCELADA')) AS pendencias_abertas
+      FROM tecnicos t
+      WHERE t.situacao = 'ATIVO'
+      ORDER BY t.id ASC
+    `);
+
+    const atalhos = await query(`
+      SELECT id, titulo, descricao, url, icone, categoria, ordem
+      FROM atalhos
+      WHERE ativo = 1
+      ORDER BY ordem ASC, id ASC
+    `);
+
+    const rotinaCfg = await queryOne<{ valor: string }>(
+      "SELECT valor FROM configuracoes WHERE chave = 'mensagem_rotina_diaria'"
+    );
+
+    return NextResponse.json({
+      kpi: kpi || {},
+      sistemas,
+      tecnicos,
+      atalhos,
+      mensagemRotina:
+        rotinaCfg?.valor ||
+        "Verifique diariamente o Webmail e o Gestor Fiorilli. Mantenha as bases de teste atualizadas.",
+    });
+  } catch (err) {
+    console.error("[DASHBOARD]", err);
+    return NextResponse.json(
+      { error: "Erro ao carregar indicadores do dashboard." },
+      { status: 500 }
+    );
+  }
+}
