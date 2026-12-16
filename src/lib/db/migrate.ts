@@ -389,6 +389,22 @@ export const SCHEMA_STATEMENTS: string[] = [
     criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_chk_cliente (cliente_id, categoria),
     CONSTRAINT fk_chk_cliente FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS clientes_versoes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    cliente_id INT NOT NULL,
+    versao_anterior VARCHAR(60) NULL,
+    versao_nova VARCHAR(60) NOT NULL,
+    versao_firebird VARCHAR(20) NULL,
+    tecnico_nome VARCHAR(140) NOT NULL,
+    usuario_id INT NULL,
+    observacoes TEXT NULL,
+    data_atualizacao DATE NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_ver_cliente (cliente_id, data_atualizacao),
+    CONSTRAINT fk_ver_cliente FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ver_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 

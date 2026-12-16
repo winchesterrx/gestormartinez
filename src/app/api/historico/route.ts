@@ -9,6 +9,8 @@ export async function GET(req: NextRequest) {
   const entidade = req.nextUrl.searchParams.get("entidade");
   const sistema = req.nextUrl.searchParams.get("sistema");
   const usuario = req.nextUrl.searchParams.get("usuario");
+  const cliente = req.nextUrl.searchParams.get("cliente");
+  const categoria = req.nextUrl.searchParams.get("categoria"); // TODOS | ACESSOS | VERSOES | CLIENTES | SEGURANCA
 
   const conds: string[] = [];
   const params: unknown[] = [];
@@ -17,6 +19,15 @@ export async function GET(req: NextRequest) {
     conds.push("entidade = ?");
     params.push(entidade);
   }
+  if (categoria === "ACESSOS") {
+    conds.push("entidade = 'ACESSOS'");
+  } else if (categoria === "VERSOES") {
+    conds.push("(entidade = 'CLIENTES_VERSOES' OR operacao = 'ATUALIZACAO_VERSAO')");
+  } else if (categoria === "CLIENTES") {
+    conds.push("entidade IN ('CLIENTES','CLIENTES_MODULOS','ENTIDADES','CONTATOS','CLIENTES_CHECKLISTS')");
+  } else if (categoria === "SEGURANCA") {
+    conds.push("entidade IN ('AUTENTICACAO','USUARIOS')");
+  }
   if (sistema && sistema !== "TODOS") {
     conds.push("sistema_sigla = ?");
     params.push(sistema);
@@ -24,6 +35,10 @@ export async function GET(req: NextRequest) {
   if (usuario) {
     conds.push("usuario_nome LIKE ?");
     params.push(`%${usuario.trim()}%`);
+  }
+  if (cliente) {
+    conds.push("cliente_nome LIKE ?");
+    params.push(`%${cliente.trim()}%`);
   }
 
   const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";

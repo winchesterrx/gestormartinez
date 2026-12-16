@@ -46,6 +46,15 @@ export async function GET(
   const { id } = await context.params;
   const clienteId = Number(id);
 
+  const cli = await queryOne<{ entidade_nome: string; sistema_sigla: string }>(
+    `SELECT e.nome AS entidade_nome, s.sigla AS sistema_sigla
+     FROM clientes c
+     JOIN entidades e ON e.id = c.entidade_id
+     JOIN sistemas s ON s.id = c.sistema_id
+     WHERE c.id = ?`,
+    [clienteId]
+  );
+
   const acessos = await query(
     `SELECT id, cliente_id, descricao, tipo, categoria_link, nome_servidor,
             ip_interno, ip_externo, porta, host, id_remoto, usuario_acesso,
@@ -56,6 +65,21 @@ export async function GET(
      ORDER BY situacao ASC, id ASC`,
     [clienteId]
   );
+
+  // Registra em auditoria quem abriu o painel de AnyDesk / Área Remota / Acessos deste cliente
+  if (cli) {
+    await logAudit({
+      usuarioId: auth.user.id,
+      usuarioNome: auth.user.nome,
+      operacao: "VISUALIZACAO_ACESSOS",
+      entidade: "ACESSOS",
+      registroId: clienteId,
+      clienteNome: cli.entidade_nome,
+      sistemaSigla: cli.sistema_sigla,
+      campo: "Painel de Acessos",
+      valorNovo: `Visualizou ${acessos.length} acesso(s) (AnyDesk / Área Remota / Links)`,
+    });
+  }
 
   return NextResponse.json({ acessos });
 }

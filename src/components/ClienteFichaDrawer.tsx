@@ -13,6 +13,8 @@ import {
   MinusCircle,
   MessageCircle,
   ListChecks,
+  GitBranch,
+  ArrowRight,
 } from "lucide-react";
 import type { UserSession } from "@/types";
 import {
@@ -105,9 +107,26 @@ export function ClienteFichaDrawer({
 }: Props) {
   const [data, setData] = useState<FichaData | null>(null);
   const [tab, setTab] = useState<
-    "geral" | "modulos" | "checklist" | "acessos" | "contatos" | "pendencias" | "visitas" | "historico"
+    "geral" | "modulos" | "versoes" | "checklist" | "acessos" | "contatos" | "pendencias" | "visitas" | "historico"
   >("geral");
   const [showAcessosModal, setShowAcessosModal] = useState(false);
+
+  // Histórico de Versões por Município
+  const [versoes, setVersoes] = useState<
+    {
+      id: number;
+      versao_anterior: string | null;
+      versao_nova: string;
+      versao_firebird: string | null;
+      tecnico_nome: string;
+      observacoes: string | null;
+      data_atualizacao: string;
+    }[]
+  >([]);
+  const [vNova, setVNova] = useState("");
+  const [vFb, setVFb] = useState("");
+  const [vData, setVData] = useState(new Date().toISOString().slice(0, 10));
+  const [vObs, setVObs] = useState("");
 
   // Checklist de implantação / atualização
   const [checklists, setChecklists] = useState<
@@ -130,15 +149,41 @@ export function ClienteFichaDrawer({
   const [cEmail, setCEmail] = useState("");
 
   async function loadFicha() {
-    const [res, chkRes] = await Promise.all([
+    const [res, chkRes, verRes] = await Promise.all([
       fetch(`/api/clientes/${clienteId}`),
       fetch(`/api/clientes/${clienteId}/checklists`),
+      fetch(`/api/clientes/${clienteId}/versoes`),
     ]);
     if (res.ok) {
       setData(await res.json());
     }
     if (chkRes.ok) {
       setChecklists((await chkRes.json()).itens || []);
+    }
+    if (verRes.ok) {
+      setVersoes((await verRes.json()).versoes || []);
+    }
+  }
+
+  async function addVersao(e: React.FormEvent) {
+    e.preventDefault();
+    if (!vNova.trim()) return;
+    const res = await fetch(`/api/clientes/${clienteId}/versoes`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        versao_anterior: data?.cliente.versao_sistema || null,
+        versao_nova: vNova.trim(),
+        versao_firebird: vFb || undefined,
+        data_atualizacao: vData,
+        observacoes: vObs || null,
+      }),
+    });
+    if (res.ok) {
+      setVNova("");
+      setVFb("");
+      setVObs("");
+      loadFicha();
     }
   }
 
@@ -299,6 +344,7 @@ export function ClienteFichaDrawer({
             [
               ["geral", "Geral"],
               ["modulos", `Módulos (${data.modulos.length})`],
+              ["versoes", `Versões (${versoes.length})`],
               ["checklist", `Checklist (${checklists.filter((i) => i.concluido).length}/${checklists.length})`],
               ["acessos", `Acessos (${data.acessos.length})`],
               ["contatos", `Contatos (${data.contatos.length})`],
@@ -399,6 +445,106 @@ export function ClienteFichaDrawer({
                   </span>
                 </div>
               ))}
+            </div>
+          )}
+
+          {tab === "versoes" && (
+            <div className="space-y-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xs font-bold text-[#0F294A] uppercase flex items-center gap-1.5">
+                      <GitBranch className="w-4 h-4 text-[#0284C7]" />
+                      Histórico de Versões — {c.entidade_nome}
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Versão atual registrada: <strong className="text-slate-800">{c.versao_sistema || "Não informada"}</strong> ({FIREBIRD_LABELS[c.versao_firebird]})
+                    </p>
+                  </div>
+                </div>
+
+                {user.permissoes.editar_clientes && (
+                  <form onSubmit={addVersao} className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
+                    <input
+                      required
+                      value={vNova}
+                      onChange={(e) => setVNova(e.target.value)}
+                      placeholder="Nova versão (ex.: 7.5.2026.12) *"
+                      className="sm:col-span-4 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    />
+                    <select
+                      value={vFb}
+                      onChange={(e) => setVFb(e.target.value)}
+                      className="sm:col-span-3 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="">Manter Firebird ({c.versao_firebird})</option>
+                      <option value="5.0">Firebird 5.0</option>
+                      <option value="3.0">Firebird 3.0</option>
+                      <option value="2.5">Firebird 2.5</option>
+                    </select>
+                    <input
+                      type="date"
+                      required
+                      value={vData}
+                      onChange={(e) => setVData(e.target.value)}
+                      className="sm:col-span-3 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    />
+                    <button
+                      type="submit"
+                      className="sm:col-span-2 px-3 py-1.5 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-lg flex items-center justify-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Registrar
+                    </button>
+                    <input
+                      value={vObs}
+                      onChange={(e) => setVObs(e.target.value)}
+                      placeholder="Observações da atualização (scripts rodados, validações, etc.)"
+                      className="sm:col-span-12 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    />
+                  </form>
+                )}
+              </div>
+
+              {versoes.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-6">
+                  Nenhuma atualização de versão registrada ainda para este município.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {versoes.map((v) => (
+                    <div
+                      key={v.id}
+                      className="p-3.5 rounded-xl border border-slate-200 bg-white text-xs space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 font-bold text-slate-900">
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-mono">
+                            {v.versao_anterior || "—"}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5 text-[#0284C7]" />
+                          <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 font-mono">
+                            {v.versao_nova}
+                          </span>
+                          {v.versao_firebird && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-teal-50 text-teal-800">
+                              FB {v.versao_firebird}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          {formatDateBR(v.data_atualizacao)}
+                        </span>
+                      </div>
+                      {v.observacoes && (
+                        <p className="text-slate-700 pt-0.5">{v.observacoes}</p>
+                      )}
+                      <p className="text-[11px] text-slate-400">
+                        Atualizado por <strong className="text-slate-600">{v.tecnico_nome}</strong>
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 

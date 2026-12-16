@@ -208,9 +208,16 @@ export function AcessosModal({
     setTimeout(() => setCopiedKey(null), 1800);
   }
 
-  async function copyText(val: string, key: string) {
+  async function copyText(val: string, key: string, acessoId?: number, campoLabel?: string) {
     await navigator.clipboard.writeText(val);
     triggerCopied(key);
+    if (acessoId && campoLabel) {
+      fetch(`/api/acessos/${acessoId}/registrar-uso`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ campo: campoLabel, operacao: "COPIA_ACESSO" }),
+      }).catch(() => {});
+    }
   }
 
   const acessosRemotos = acessos.filter((a) => !LINK_TYPES.has(a.tipo) || a.id_remoto || a.ip_externo || a.ip_interno);
@@ -560,7 +567,7 @@ export function AcessosModal({
                               label="ID Remoto"
                               value={ac.id_remoto}
                               copied={copiedKey === `id-${ac.id}`}
-                              onCopy={() => copyText(ac.id_remoto!, `id-${ac.id}`)}
+                              onCopy={() => copyText(ac.id_remoto!, `id-${ac.id}`, ac.id, "ID Remoto (AnyDesk/TeamViewer)")}
                             />
                           )}
                           {ac.ip_externo && (
@@ -571,7 +578,9 @@ export function AcessosModal({
                               onCopy={() =>
                                 copyText(
                                   ac.porta ? `${ac.ip_externo}:${ac.porta}` : ac.ip_externo!,
-                                  `ipext-${ac.id}`
+                                  `ipext-${ac.id}`,
+                                  ac.id,
+                                  "IP Externo / Área Remota"
                                 )
                               }
                             />
@@ -581,7 +590,7 @@ export function AcessosModal({
                               label="IP Interno"
                               value={ac.ip_interno}
                               copied={copiedKey === `ipint-${ac.id}`}
-                              onCopy={() => copyText(ac.ip_interno!, `ipint-${ac.id}`)}
+                              onCopy={() => copyText(ac.ip_interno!, `ipint-${ac.id}`, ac.id, "IP Interno")}
                             />
                           )}
                           {ac.nome_servidor && (
@@ -595,7 +604,7 @@ export function AcessosModal({
                               label="Usuário"
                               value={ac.usuario_acesso}
                               copied={copiedKey === `usr-${ac.id}`}
-                              onCopy={() => copyText(ac.usuario_acesso!, `usr-${ac.id}`)}
+                              onCopy={() => copyText(ac.usuario_acesso!, `usr-${ac.id}`, ac.id, "Usuário de Acesso")}
                             />
                           )}
                           {Boolean(ac.tem_credencial) && (

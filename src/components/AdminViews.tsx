@@ -37,13 +37,17 @@ export function HistoricoView({ user }: { user: UserSession }) {
       criado_em: string;
     }[]
   >([]);
+  const [categoria, setCategoria] = useState<"TODOS" | "ACESSOS" | "VERSOES" | "CLIENTES" | "SEGURANCA">("TODOS");
   const [fSistema, setFSistema] = useState("TODOS");
   const [fUsuario, setFUsuario] = useState("");
+  const [fCliente, setFCliente] = useState("");
 
   async function load() {
     const qs = new URLSearchParams();
+    if (categoria !== "TODOS") qs.set("categoria", categoria);
     if (fSistema !== "TODOS") qs.set("sistema", fSistema);
     if (fUsuario.trim()) qs.set("usuario", fUsuario.trim());
+    if (fCliente.trim()) qs.set("cliente", fCliente.trim());
     const res = await fetch(`/api/historico?${qs.toString()}`);
     if (res.ok) setRows((await res.json()).registros || []);
   }
@@ -51,7 +55,7 @@ export function HistoricoView({ user }: { user: UserSession }) {
   useEffect(() => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fSistema]);
+  }, [fSistema, categoria]);
 
   if (!user.permissoes.consultar_auditoria) {
     return (
@@ -61,22 +65,75 @@ export function HistoricoView({ user }: { user: UserSession }) {
     );
   }
 
+  function opBadgeStyle(op: string): string {
+    if (op.includes("REVELACAO") || op.includes("COPIA_CREDENCIAL")) {
+      return "bg-red-100 text-red-800 border border-red-200";
+    }
+    if (op.includes("VISUALIZACAO_ACESSOS") || op.includes("COPIA_ACESSO")) {
+      return "bg-amber-100 text-amber-900 border border-amber-200";
+    }
+    if (op.includes("ATUALIZACAO_VERSAO")) {
+      return "bg-sky-100 text-sky-900 border border-sky-200";
+    }
+    if (op.includes("EXCLUSAO")) {
+      return "bg-red-50 text-red-700";
+    }
+    return "bg-slate-100 text-slate-700";
+  }
+
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
-            <History className="w-5 h-5 text-[#0284C7]" /> Histórico e Auditoria
-          </h2>
-          <p className="text-xs text-slate-500">
-            Registro imutável de alterações e eventos de segurança (horário de Brasília; senhas nunca são gravadas).
-          </p>
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
+              <History className="w-5 h-5 text-[#0284C7]" /> Histórico e Auditoria Completa
+            </h2>
+            <p className="text-xs text-slate-500">
+              Rastreamento de quem visualizou AnyDesk/Área Remota, revelou/copiou senhas, atualizou versões ou alterou cadastros (horário de Brasília).
+            </p>
+          </div>
+          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+            {rows.length} evento(s)
+          </span>
         </div>
-        <div className="flex items-center gap-2">
+
+        {/* Abas rápidas de categoria de auditoria */}
+        <div className="flex flex-wrap gap-1.5 text-xs">
+          {(
+            [
+              ["TODOS", "Todos os Eventos"],
+              ["ACESSOS", "Acessos / AnyDesk / RDP / Senhas"],
+              ["VERSOES", "Atualizações de Versão"],
+              ["CLIENTES", "Alterações de Clientes e Módulos"],
+              ["SEGURANCA", "Logins e Usuários"],
+            ] as const
+          ).map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setCategoria(k)}
+              className={`px-3 py-1.5 rounded-lg font-semibold transition-colors ${
+                categoria === k
+                  ? "bg-[#0F294A] text-white"
+                  : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
           <input
             value={fUsuario}
             onChange={(e) => setFUsuario(e.target.value)}
-            placeholder="Filtrar por usuário..."
+            placeholder="Filtrar por técnico/usuário..."
+            className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+          />
+          <input
+            value={fCliente}
+            onChange={(e) => setFCliente(e.target.value)}
+            placeholder="Filtrar por município..."
             className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
           />
           <select
@@ -92,33 +149,33 @@ export function HistoricoView({ user }: { user: UserSession }) {
           </select>
           <button
             onClick={load}
-            className="px-3 py-1.5 text-xs font-semibold bg-[#0F294A] text-white rounded-lg"
+            className="px-3.5 py-1.5 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-lg"
           >
-            Filtrar
+            Aplicar Filtros
           </button>
         </div>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto">
+      <div className="bg-white rounded-2xl border border-slate-200 overflow-x-auto">
         <table className="w-full text-left text-xs border-collapse">
           <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-[11px]">
             <tr>
               <th className="px-4 py-2.5">Data / Hora (BRT)</th>
-              <th className="px-3 py-2.5">Usuário</th>
+              <th className="px-3 py-2.5">Quem executou</th>
               <th className="px-3 py-2.5">Operação</th>
-              <th className="px-3 py-2.5">Cliente / Sistema</th>
+              <th className="px-3 py-2.5">Município / Sistema</th>
               <th className="px-3 py-2.5">Detalhes</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {rows.map((r) => (
-              <tr key={r.id}>
+              <tr key={r.id} className="hover:bg-slate-50/70">
                 <td className="px-4 py-2 whitespace-nowrap text-slate-500">
                   {formatDateTimeBR(r.criado_em)}
                 </td>
-                <td className="px-3 py-2 font-semibold text-slate-800">{r.usuario_nome}</td>
+                <td className="px-3 py-2 font-bold text-slate-800">{r.usuario_nome}</td>
                 <td className="px-3 py-2">
-                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold text-[10px]">
+                  <span className={`px-2 py-0.5 rounded font-bold text-[10px] ${opBadgeStyle(r.operacao)}`}>
                     {r.operacao}
                   </span>
                 </td>
@@ -135,6 +192,13 @@ export function HistoricoView({ user }: { user: UserSession }) {
                 </td>
               </tr>
             ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={5} className="p-8 text-center text-slate-500">
+                  Nenhum evento de auditoria encontrado com os filtros selecionados.
+                </td>
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

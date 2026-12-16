@@ -296,6 +296,29 @@ export async function PATCH(
   params.push(clienteId);
   await execute(`UPDATE clientes SET ${fields.join(", ")} WHERE id = ?`, params);
 
+  // Se a versão do sistema mudou, grava automaticamente no histórico de versões do município
+  if (
+    d.versao_sistema !== undefined &&
+    d.versao_sistema !== null &&
+    d.versao_sistema.trim() !== "" &&
+    d.versao_sistema.trim() !== (current.versao_sistema || "")
+  ) {
+    await execute(
+      `INSERT INTO clientes_versoes
+        (cliente_id, versao_anterior, versao_nova, versao_firebird, tecnico_nome, usuario_id, observacoes, data_atualizacao)
+       VALUES (?, ?, ?, ?, ?, ?, ?, CURDATE())`,
+      [
+        clienteId,
+        current.versao_sistema || "Não informada",
+        d.versao_sistema.trim(),
+        d.versao_firebird || current.versao_firebird,
+        auth.user.nome,
+        auth.user.id,
+        "Atualizado pelo cadastro do cliente",
+      ]
+    );
+  }
+
   const clientNameForLog = d.nome?.trim() || current.entidade_nome;
   for (const ch of auditChanges) {
     const op =
