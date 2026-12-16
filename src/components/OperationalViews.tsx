@@ -14,11 +14,40 @@ import {
   Trash2,
   LayoutGrid,
   List,
+  KeyRound,
+  ShieldCheck,
+  Lock,
+  X,
+  AlertCircle,
 } from "lucide-react";
 import type { ClienteRow, SistemaItem, TecnicoItem, UserSession } from "@/types";
-import { formatDateBR } from "@/lib/utils";
+import { formatDateBR, formatDateTimeBR, normalizeText } from "@/lib/utils";
+import {
+  defaultPermissionsForRole,
+  resolvePermissions,
+  PERMISSION_LABELS,
+  type Perfil,
+  type Permissoes,
+} from "@/lib/security/permissions";
 
-/* ==================== EQUIPE TÉCNICA ==================== */
+const ROLE_LABELS: Record<string, string> = {
+  ADMIN: "Administrador",
+  LIDER: "Líder",
+  TECNICO: "Técnico",
+  CONSULTA: "Consulta",
+};
+
+function suggestLogin(fullName: string): string {
+  const parts = normalizeText(fullName)
+    .replace(/[^a-z0-9\s]/g, "")
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "";
+  if (parts.length === 1) return parts[0];
+  return `${parts[0]}.${parts[parts.length - 1]}`;
+}
+
+/* ==================== EQUIPE TÉCNICA UNIFICADA (TÉCNICO + LOGIN + PERMISSÕES) ==================== */
 export function EquipeView({
   tecnicos,
   user,
@@ -33,125 +62,589 @@ export function EquipeView({
   const [cargo, setCargo] = useState("Técnico de Suporte");
   const [email, setEmail] = useState("");
   const [sistemas, setSistemas] = useState("SIS, SIE, SAS, SBB");
+  const [login, setLogin] = useState("");
+  const [loginTouched, setLoginTouched] = useState(false);
+  const [senha, setSenha] = useState("");
+  const [perfil, setPerfil] = useState<Perfil>("TECNICO");
+  const [perms, setPerms] = useState<Permissoes>(defaultPermissionsForRole("TECNICO"));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Modal para criar ou editar acesso/senha/permissões de um técnico já existente
+  const [accessTarget, setAccessTarget] = useState<TecnicoItem | null>(null);
+  const [edLogin, setEdLogin] = useState("");
+  const [edSenha, setEdSenha] = useState("");
+  const [edPerfil, setEdPerfil] = useState<Perfil>("TECNICO");
+  const [edPerms, setEdPerms] = useState<Permissoes>(defaultPermissionsForRole("TECNICO"));
+  const [edError, setEdError] = useState<string | null>(null);
+  const [edSaving, setEdSaving] = useState(false);
+
+  function openNewModal() {
+    setNome("");
+    setCargo("Técnico de Suporte");
+    setEmail("");
+    setSistemas("SIS, SIE, SAS, SBB");
+    setLogin("");
+    setLoginTouched(false);
+    setSenha("");
+    setPerfil("TECNICO");
+    setPerms(defaultPermissionsForRole("TECNICO"));
+    setError(null);
+    setShowAdd(true);
+  }
+
+  function openAccessModal(t: TecnicoItem) {
+    setAccessTarget(t);
+    setEdLogin(t.usuario_login || suggestLogin(t.nome));
+    setEdSenha("");
+    const p = (t.usuario_perfil as Perfil) || "TECNICO";
+    setEdPerfil(p);
+    setEdPerms(resolvePermissions(p, t.usuario_permissoes));
+    setEdError(null);
+  }
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/tecnicos", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nome, cargo, email, sistemas_atendidos: sistemas }),
-    });
-    if (res.ok) {
-      setNome("");
-      setEmail("");
+    setError(null);
+    setSaving(true);
+    try {
+      const res = await fetch("/api/tecnicos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nome,
+          cargo,
+          email,
+          sistemas_atendidos: sistemas,
+          criar_usuario: true,
+          login,
+          senha,
+          perfil,
+          permissoes: perms,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setError(d.error || "Erro ao cadastrar técnico e usuário.");
+        return;
+      }
       setShowAdd(false);
       onReload();
+    } finally {
+      setSaving(false);
     }
+  }
+
+  async function handleSaveAccess(e: React.FormEvent) {
+    e.preventDefault();
+    if (!accessTarget) return;
+    setEdError(null);
+    setEdSaving(true);
+    try {
+      if (accessTarget.usuario_id) {
+        // Editar usuário existente (perfil, permissões e senha opcional)
+        const res = await fetch(`/api/usuarios/${accessTarget.usuario_id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            perfil: edPerfil,
+            permissoes: edPerms,
+            nova_senha: edSenha.trim() ? edSenha.trim() : undefined,
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok) {
+          setEdError(d.error || "Erro ao atualizar acesso.");
+          return;
+        }
+      } else {
+        // Criar usuário para técnico já listado
+        if (edSenha.length < 8) {
+          setEdError("Defina uma senha inicial com no mínimo 8 caracteres.");
+          return;
+        }
+        const res = await fetch("/api/usuarios", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tecnico_id: accessTarget.id,
+            nome: accessTarget.nome,
+            email: accessTarget.email || null,
+            login: edLogin,
+            senha: edSenha,
+            perfil: edPerfil,
+            permissoes: edPerms,
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok) {
+          setEdError(d.error || "Erro ao criar conta de acesso.");
+          return;
+        }
+      }
+      setAccessTarget(null);
+      onReload();
+    } finally {
+      setEdSaving(false);
+    }
+  }
+
+  async function toggleBlock(t: TecnicoItem) {
+    if (!t.usuario_id) return;
+    const next = t.usuario_situacao === "ATIVO" ? "BLOQUEADO" : "ATIVO";
+    await fetch(`/api/usuarios/${t.usuario_id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ situacao: next }),
+    });
+    onReload();
   }
 
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
-            <Users className="w-5 h-5 text-[#0284C7]" /> Equipe Técnica e Responsabilidades
+            <Users className="w-5 h-5 text-[#0284C7]" /> Equipe Técnica, Usuários e Permissões
           </h2>
           <p className="text-xs text-slate-500">
-            Distribuição de clientes e demandas para apoio à gestão do setor.
+            Cadastro unificado: ao incluir um técnico, você já define login, senha, perfil e permissões de acesso.
           </p>
         </div>
         {user.permissoes.gerenciar_usuarios && (
           <button
-            onClick={() => setShowAdd((v) => !v)}
-            className="px-3.5 py-2 text-xs font-semibold bg-[#0284C7] text-white rounded-lg flex items-center gap-1.5"
+            onClick={openNewModal}
+            className="px-3.5 py-2 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-xl flex items-center gap-1.5 shadow-sm"
           >
-            <Plus className="w-4 h-4" /> Novo Técnico
+            <Plus className="w-4 h-4" /> Novo Técnico + Acesso
           </button>
         )}
       </div>
 
-      {showAdd && (
-        <form
-          onSubmit={handleAdd}
-          className="bg-white rounded-xl border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-4 gap-3"
-        >
-          <input
-            required
-            value={nome}
-            onChange={(e) => setNome(e.target.value)}
-            placeholder="Nome completo *"
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
-          />
-          <input
-            value={cargo}
-            onChange={(e) => setCargo(e.target.value)}
-            placeholder="Cargo"
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
-          />
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="E-mail corporativo"
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
-          />
-          <div className="flex gap-2">
-            <input
-              value={sistemas}
-              onChange={(e) => setSistemas(e.target.value)}
-              placeholder="Sistemas"
-              className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-lg"
-            />
-            <button
-              type="submit"
-              className="px-4 py-2 text-xs font-semibold bg-[#0284C7] text-white rounded-lg"
+      {/* Cards da Equipe */}
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        {tecnicos.map((t) => {
+          const hasLogin = Boolean(t.usuario_id);
+          const isSelf = t.usuario_id === user.id;
+          return (
+            <div
+              key={t.id}
+              className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col justify-between gap-3 shadow-sm"
             >
-              Salvar
-            </button>
-          </div>
-        </form>
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-full bg-[#0F294A] text-white font-bold text-sm flex items-center justify-center shrink-0">
+                      {t.nome
+                        .split(" ")
+                        .map((p) => p[0])
+                        .slice(0, 2)
+                        .join("")}
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-900">{t.nome}</h3>
+                      <p className="text-xs text-slate-500">{t.cargo || "Técnico"}</p>
+                    </div>
+                  </div>
+                  {hasLogin ? (
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        t.usuario_situacao === "ATIVO"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-red-100 text-red-800"
+                      }`}
+                    >
+                      {ROLE_LABELS[t.usuario_perfil || "TECNICO"]} • {t.usuario_situacao}
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                      Sem login
+                    </span>
+                  )}
+                </div>
+
+                <div className="text-xs text-slate-600 space-y-1 bg-slate-50 rounded-xl p-2.5 border border-slate-100">
+                  {hasLogin ? (
+                    <>
+                      <p>
+                        <strong>Login:</strong>{" "}
+                        <span className="font-mono text-slate-800">{t.usuario_login}</span>
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        Último acesso: {formatDateTimeBR(t.usuario_ultimo_acesso)}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-[11px] text-amber-800">
+                      Este técnico ainda não tem usuário e senha para entrar na Central.
+                    </p>
+                  )}
+                  <p className="text-[11px] text-slate-500">
+                    Sistemas: {t.sistemas_atendidos || "SIS, SIE, SAS, SBB"}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="bg-slate-50 rounded-lg p-2">
+                    <div className="text-base font-bold text-[#0F294A]">
+                      {t.total_clientes ?? 0}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Clientes</div>
+                  </div>
+                  <div className="bg-slate-50 rounded-lg p-2">
+                    <div className="text-base font-bold text-amber-600">
+                      {t.pendencias_abertas ?? 0}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Pendências</div>
+                  </div>
+                  <div className="bg-slate-50 rounded-lg p-2">
+                    <div className="text-base font-bold text-teal-600">
+                      {t.total_visitas ?? 0}
+                    </div>
+                    <div className="text-[10px] text-slate-500">Visitas</div>
+                  </div>
+                </div>
+              </div>
+
+              {user.permissoes.gerenciar_usuarios && (
+                <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+                  <button
+                    onClick={() => openAccessModal(t)}
+                    className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                      hasLogin
+                        ? "bg-slate-100 hover:bg-slate-200 text-slate-800"
+                        : "bg-[#0284C7] hover:bg-[#0369A1] text-white"
+                    }`}
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    {hasLogin ? "Permissões / Senha" : "Criar Login e Senha"}
+                  </button>
+                  {hasLogin && !isSelf && (
+                    <button
+                      onClick={() => toggleBlock(t)}
+                      className="py-1.5 px-3 rounded-lg text-xs font-semibold border border-slate-200 hover:bg-slate-50 text-slate-700"
+                    >
+                      {t.usuario_situacao === "ATIVO" ? "Bloquear" : "Ativar"}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Modal: Cadastrar Novo Técnico + Usuário + Permissões em 1 passo */}
+      {showAdd && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleAdd}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden"
+          >
+            <div className="bg-[#0F294A] text-white px-5 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-sky-300" />
+                <div>
+                  <h3 className="text-sm font-bold">Novo Técnico e Acesso ao Sistema</h3>
+                  <p className="text-[11px] text-slate-300">
+                    Cria o técnico, login, senha e permissões em um único cadastro
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAdd(false)}
+                className="p-1 hover:bg-white/10 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              {error && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Nome Completo *
+                  </label>
+                  <input
+                    required
+                    value={nome}
+                    onChange={(e) => {
+                      setNome(e.target.value);
+                      if (!loginTouched) setLogin(suggestLogin(e.target.value));
+                    }}
+                    placeholder="Ex.: Lucas Oliveira"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Cargo / Função
+                  </label>
+                  <input
+                    value={cargo}
+                    onChange={(e) => setCargo(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    E-mail Corporativo
+                  </label>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="tecnico@martinez.inf.br"
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Sistemas Atendidos
+                  </label>
+                  <input
+                    value={sistemas}
+                    onChange={(e) => setSistemas(e.target.value)}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <h4 className="text-xs font-bold text-[#0F294A] uppercase flex items-center gap-1.5">
+                  <Lock className="w-3.5 h-3.5 text-[#0284C7]" /> Credenciais e Nível de Acesso
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Login de Acesso *
+                    </label>
+                    <input
+                      required
+                      value={login}
+                      onChange={(e) => {
+                        setLoginTouched(true);
+                        setLogin(e.target.value);
+                      }}
+                      placeholder="nome.sobrenome"
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Senha Inicial (mín. 8 chars) *
+                    </label>
+                    <input
+                      required
+                      type="password"
+                      minLength={8}
+                      value={senha}
+                      onChange={(e) => setSenha(e.target.value)}
+                      placeholder="••••••••"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Perfil *
+                    </label>
+                    <select
+                      value={perfil}
+                      onChange={(e) => {
+                        const p = e.target.value as Perfil;
+                        setPerfil(p);
+                        setPerms(defaultPermissionsForRole(p));
+                      }}
+                      className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="ADMIN">Administrador</option>
+                      <option value="LIDER">Líder</option>
+                      <option value="TECNICO">Técnico</option>
+                      <option value="CONSULTA">Consulta</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="block text-[11px] font-bold text-slate-600 uppercase mb-1.5">
+                    Permissões Individuais
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {(Object.keys(PERMISSION_LABELS) as (keyof Permissoes)[]).map((pk) => (
+                      <label
+                        key={pk}
+                        className="flex items-center gap-2 text-[11px] text-slate-700 cursor-pointer"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={perms[pk]}
+                          onChange={(e) =>
+                            setPerms((prev) => ({ ...prev, [pk]: e.target.checked }))
+                          }
+                        />
+                        {PERMISSION_LABELS[pk]}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowAdd(false)}
+                  className="px-4 py-2 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 text-white rounded-lg"
+                >
+                  {saving ? "Salvando..." : "Cadastrar Técnico e Acesso"}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
       )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {tecnicos.map((t) => (
-          <div
-            key={t.id}
-            className="bg-white rounded-xl border border-slate-200 p-4 space-y-3"
+      {/* Modal: Criar ou Editar Login/Senha/Permissões de Técnico já existente */}
+      {accessTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSaveAccess}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden"
           >
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-[#0F294A] text-white font-bold text-sm flex items-center justify-center">
-                {t.nome
-                  .split(" ")
-                  .map((p) => p[0])
-                  .slice(0, 2)
-                  .join("")}
-              </div>
+            <div className="bg-[#0F294A] text-white px-5 py-4 flex items-center justify-between">
               <div>
-                <h3 className="text-sm font-bold text-slate-900">{t.nome}</h3>
-                <p className="text-xs text-slate-500">{t.cargo || "Técnico"}</p>
+                <h3 className="text-sm font-bold">
+                  {accessTarget.usuario_id
+                    ? `Editar Acesso — ${accessTarget.nome}`
+                    : `Criar Login e Senha — ${accessTarget.nome}`}
+                </h3>
+                <p className="text-[11px] text-slate-300">
+                  Configure credenciais, nível de acesso e permissões específicas
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAccessTarget(null)}
+                className="p-1 hover:bg-white/10 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              {edError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+                  {edError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Login
+                  </label>
+                  <input
+                    required
+                    disabled={Boolean(accessTarget.usuario_id)}
+                    value={edLogin}
+                    onChange={(e) => setEdLogin(e.target.value)}
+                    className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg disabled:bg-slate-100"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    {accessTarget.usuario_id
+                      ? "Nova Senha (opcional)"
+                      : "Senha Inicial (mín. 8) *"}
+                  </label>
+                  <input
+                    type="password"
+                    required={!accessTarget.usuario_id}
+                    minLength={8}
+                    value={edSenha}
+                    onChange={(e) => setEdSenha(e.target.value)}
+                    placeholder={accessTarget.usuario_id ? "Manter atual" : "••••••••"}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Perfil
+                  </label>
+                  <select
+                    value={edPerfil}
+                    onChange={(e) => {
+                      const p = e.target.value as Perfil;
+                      setEdPerfil(p);
+                      setEdPerms(defaultPermissionsForRole(p));
+                    }}
+                    className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+                  >
+                    <option value="ADMIN">Administrador</option>
+                    <option value="LIDER">Líder</option>
+                    <option value="TECNICO">Técnico</option>
+                    <option value="CONSULTA">Consulta</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                <span className="block text-[11px] font-bold text-slate-600 uppercase mb-2">
+                  Permissões Individuais
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                  {(Object.keys(PERMISSION_LABELS) as (keyof Permissoes)[]).map((pk) => (
+                    <label
+                      key={pk}
+                      className="flex items-center gap-2 text-[11px] text-slate-700 cursor-pointer"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={edPerms[pk]}
+                        onChange={(e) =>
+                          setEdPerms((prev) => ({ ...prev, [pk]: e.target.checked }))
+                        }
+                      />
+                      {PERMISSION_LABELS[pk]}
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setAccessTarget(null)}
+                  className="px-4 py-2 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={edSaving}
+                  className="px-5 py-2 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 text-white rounded-lg"
+                >
+                  {edSaving ? "Salvando..." : "Salvar Acesso"}
+                </button>
               </div>
             </div>
-            <div className="text-xs text-slate-600 space-y-1">
-              {t.email && <p>E-mail: {t.email}</p>}
-              <p>Sistemas: {t.sistemas_atendidos || "SIS, SIE, SAS, SBB"}</p>
-            </div>
-            <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-center">
-              <div className="bg-slate-50 rounded p-2">
-                <div className="text-base font-bold text-[#0F294A]">{t.total_clientes ?? 0}</div>
-                <div className="text-[10px] text-slate-500">Clientes</div>
-              </div>
-              <div className="bg-slate-50 rounded p-2">
-                <div className="text-base font-bold text-amber-600">{t.pendencias_abertas ?? 0}</div>
-                <div className="text-[10px] text-slate-500">Pendências</div>
-              </div>
-              <div className="bg-slate-50 rounded p-2">
-                <div className="text-base font-bold text-teal-600">{t.total_visitas ?? 0}</div>
-                <div className="text-[10px] text-slate-500">Visitas</div>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

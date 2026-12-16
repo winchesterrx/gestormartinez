@@ -106,6 +106,12 @@ export interface TecnicoItem {
   especialidades: string | null;
   sistemas_atendidos: string | null;
   situacao: string;
+  usuario_id?: number | null;
+  usuario_login?: string | null;
+  usuario_perfil?: Perfil | null;
+  usuario_situacao?: string | null;
+  usuario_permissoes?: string | null;
+  usuario_ultimo_acesso?: string | null;
   total_clientes?: number;
   pendencias_abertas?: number;
   pendencias_concluidas?: number;
