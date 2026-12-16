@@ -25,14 +25,19 @@ import {
   Lock,
   Plus,
   ShieldCheck,
+  Bell,
+  CalendarDays,
+  AlertTriangle,
 } from "lucide-react";
 import type { ActiveView, ModuloItem, SistemaItem, TecnicoItem, UserSession } from "@/types";
+import { formatDateBR } from "@/lib/utils";
 import { AuthScreen } from "./AuthScreen";
 import { DashboardView } from "./DashboardView";
 import { SistemaTableView } from "./SistemaTableView";
 import { ClienteFichaDrawer } from "./ClienteFichaDrawer";
 import { ClienteFormModal } from "./ClienteFormModal";
 import { AcessosCentralView } from "./AcessosCentralView";
+import { AgendaCalendarView } from "./AgendaCalendarView";
 import {
   EquipeView,
   PendenciasView,
@@ -49,7 +54,8 @@ const VIEW_TITLES: Record<ActiveView, { title: string; subtitle: string }> = {
   SAS: { title: "Assistência Social — SAS", subtitle: "Municípios, módulos e infraestrutura" },
   SBB: { title: "Biblioteca — SBB", subtitle: "Municípios, módulos e infraestrutura" },
   acessos: { title: "Central de Acessos", subtitle: "Servidores, AnyDesk, RDP e links" },
-  equipe: { title: "Equipe Técnica", subtitle: "Responsabilidades e distribuição" },
+  equipe: { title: "Equipe Técnica", subtitle: "Responsabilidades, usuários e permissões" },
+  agenda: { title: "Agenda & Calendário", subtitle: "Visitas, viagens, retornos e pendências (Mensal, Semanal e Kanban)" },
   pendencias: { title: "Pendências", subtitle: "Demandas internas e chamados Fiorilli" },
   visitas: { title: "Visitas e Treinamentos", subtitle: "Histórico de atendimentos" },
   conhecimento: { title: "Base de Conhecimento", subtitle: "Procedimentos e scripts SQL" },
@@ -104,6 +110,31 @@ export function AppShell() {
   const [senhaAtual, setSenhaAtual] = useState("");
   const [novaSenha, setNovaSenha] = useState("");
   const [pwdMsg, setPwdMsg] = useState<string | null>(null);
+
+  // Painel de Notificações / Alertas no Header
+  const [showNotif, setShowNotif] = useState(false);
+  const [notifs, setNotifs] = useState<{
+    total: number;
+    urgentes: number;
+    notificacoes: {
+      id: string;
+      categoria: string;
+      severidade: "URGENTE" | "ALERTA" | "INFO";
+      titulo: string;
+      detalhe: string;
+      dataRef: string | null;
+      targetView: ActiveView;
+    }[];
+  }>({ total: 0, urgentes: 0, notificacoes: [] });
+
+  async function loadNotifs() {
+    try {
+      const res = await fetch("/api/notificacoes");
+      if (res.ok) setNotifs(await res.json());
+    } catch {
+      // ignora
+    }
+  }
 
   useEffect(() => {
     try {
@@ -173,6 +204,9 @@ export function AppShell() {
   useEffect(() => {
     if (user) {
       loadBaseMetadata();
+      loadNotifs();
+      const iv = setInterval(loadNotifs, 60000);
+      return () => clearInterval(iv);
     }
   }, [user]);
 
@@ -266,6 +300,7 @@ export function AppShell() {
       hidden: !user.permissoes.consultar_credenciais,
     },
     { id: "equipe", label: "Equipe Técnica", icon: <UserCog className="w-4 h-4" /> },
+    { id: "agenda", label: "Agenda & Calendário", icon: <CalendarDays className="w-4 h-4 text-sky-400" /> },
     { id: "pendencias", label: "Pendências", icon: <ClipboardList className="w-4 h-4" /> },
     { id: "visitas", label: "Visitas e Treinamentos", icon: <Calendar className="w-4 h-4" /> },
     { id: "conhecimento", label: "Base de Conhecimento", icon: <BookMarked className="w-4 h-4" />, section: "Infraestrutura" },
@@ -590,7 +625,7 @@ export function AppShell() {
             )}
           </div>
 
-          {/* Direita: Botão Novo Município + Perfil do Usuário */}
+          {/* Direita: Botão Novo Município + Sino de Alertas + Perfil do Usuário */}
           <div className="flex items-center gap-2 shrink-0">
             {user.permissoes.cadastrar_clientes && (
               <button
@@ -600,6 +635,82 @@ export function AppShell() {
                 <Plus className="w-3.5 h-3.5" /> Novo Município
               </button>
             )}
+
+            {/* Sino de Notificações em Tempo Real */}
+            <div className="relative">
+              <button
+                onClick={() => {
+                  setShowNotif((v) => !v);
+                  loadNotifs();
+                }}
+                title="Alertas e Notificações do Suporte"
+                className="relative p-2 rounded-xl hover:bg-slate-100 text-slate-600 border border-slate-200/80 transition-colors"
+              >
+                <Bell className="w-4 h-4" />
+                {notifs.total > 0 && (
+                  <span
+                    className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center ${
+                      notifs.urgentes > 0 ? "bg-red-600" : "bg-amber-500"
+                    }`}
+                  >
+                    {notifs.total > 99 ? "99+" : notifs.total}
+                  </span>
+                )}
+              </button>
+
+              {showNotif && (
+                <div className="absolute right-0 top-12 z-50 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
+                  <div className="px-4 py-3 bg-[#0F294A] text-white flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-bold">Painel de Alertas do Suporte</p>
+                      <p className="text-[10px] text-slate-300">
+                        Pendências, bases de teste, retornos e acessos
+                      </p>
+                    </div>
+                    <button onClick={() => setShowNotif(false)}>
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
+                    {notifs.notificacoes.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-500">
+                        Tudo em dia! Nenhum alerta pendente no momento.
+                      </div>
+                    ) : (
+                      notifs.notificacoes.map((n) => (
+                        <button
+                          key={n.id}
+                          onClick={() => {
+                            setShowNotif(false);
+                            setView(n.targetView);
+                          }}
+                          className="w-full text-left px-4 py-3 hover:bg-slate-50 flex items-start gap-2.5 transition-colors"
+                        >
+                          <AlertTriangle
+                            className={`w-4 h-4 shrink-0 mt-0.5 ${
+                              n.severidade === "URGENTE"
+                                ? "text-red-600"
+                                : n.severidade === "ALERTA"
+                                  ? "text-amber-500"
+                                  : "text-sky-500"
+                            }`}
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-bold text-slate-900 leading-snug">
+                              {n.titulo}
+                            </p>
+                            <p className="text-[11px] text-slate-500 mt-0.5">
+                              {n.detalhe}
+                              {n.dataRef ? ` • ${formatDateBR(n.dataRef)}` : ""}
+                            </p>
+                          </div>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
               <div className="w-8 h-8 rounded-full bg-[#0F294A] text-white text-xs font-bold flex items-center justify-center shrink-0">
@@ -660,6 +771,9 @@ export function AppShell() {
           {view === "acessos" && <AcessosCentralView user={user} />}
           {view === "equipe" && (
             <EquipeView tecnicos={tecnicos} user={user} onReload={loadBaseMetadata} />
+          )}
+          {view === "agenda" && (
+            <AgendaCalendarView tecnicos={tecnicos} sistemas={sistemas} />
           )}
           {view === "pendencias" && (
             <PendenciasView tecnicos={tecnicos} sistemas={sistemas} />

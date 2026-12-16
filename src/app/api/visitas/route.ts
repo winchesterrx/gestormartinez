@@ -87,6 +87,48 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ ok: true, id: res.insertId }, { status: 201 });
 }
 
+export async function PATCH(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
+
+  const body = await req.json();
+  const id = Number(body.id);
+  if (!id) return NextResponse.json({ error: "ID obrigatório." }, { status: 400 });
+
+  const fields: string[] = [];
+  const params: unknown[] = [];
+  for (const col of [
+    "cliente_id", "tecnico_id", "tipo_atividade", "modalidade",
+    "data_atividade", "modulos_envolvidos", "descricao",
+    "participantes", "orientacoes", "pendencias_identificadas",
+    "necessita_retorno", "proximo_acompanhamento",
+  ]) {
+    if (body[col] !== undefined) {
+      fields.push(`${col} = ?`);
+      if (col === "necessita_retorno") {
+        params.push(body[col] ? 1 : 0);
+      } else {
+        params.push(body[col] === "" ? null : body[col]);
+      }
+    }
+  }
+
+  if (fields.length > 0) {
+    params.push(id);
+    await execute(`UPDATE visitas_treinamentos SET ${fields.join(", ")} WHERE id = ?`, params);
+    await logAudit({
+      usuarioId: auth.user.id,
+      usuarioNome: auth.user.nome,
+      operacao: "ALTERACAO",
+      entidade: "VISITAS_TREINAMENTOS",
+      registroId: id,
+      valorNovo: body.data_atividade ? `Data: ${body.data_atividade}` : "Visita atualizada",
+    });
+  }
+
+  return NextResponse.json({ ok: true });
+}
+
 export async function DELETE(req: NextRequest) {
   const auth = await requireAuth("editar_clientes");
   if (auth.error) return auth.error;

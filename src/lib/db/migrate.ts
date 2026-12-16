@@ -374,6 +374,21 @@ export const SCHEMA_STATEMENTS: string[] = [
     atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     INDEX idx_aviso_ativo (ativo, fixado, criado_em),
     CONSTRAINT fk_aviso_autor FOREIGN KEY (autor_id) REFERENCES usuarios(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS clientes_checklists (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    cliente_id INT NOT NULL,
+    categoria ENUM('ATUALIZACAO','IMPLANTACAO','ROTINA') NOT NULL DEFAULT 'ATUALIZACAO',
+    etapa VARCHAR(220) NOT NULL,
+    concluido TINYINT(1) NOT NULL DEFAULT 0,
+    concluido_por VARCHAR(140) NULL,
+    concluido_em DATETIME NULL,
+    observacao VARCHAR(255) NULL,
+    ordem INT NOT NULL DEFAULT 1,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_chk_cliente (cliente_id, categoria),
+    CONSTRAINT fk_chk_cliente FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 

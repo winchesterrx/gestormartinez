@@ -147,6 +147,7 @@ export type ActiveView =
   | "SBB"
   | "acessos"
   | "equipe"
+  | "agenda"
   | "pendencias"
   | "visitas"
   | "conhecimento"

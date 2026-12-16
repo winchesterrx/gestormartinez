@@ -11,6 +11,8 @@ import {
   XCircle,
   HelpCircle,
   MinusCircle,
+  MessageCircle,
+  ListChecks,
 } from "lucide-react";
 import type { UserSession } from "@/types";
 import {
@@ -103,9 +105,23 @@ export function ClienteFichaDrawer({
 }: Props) {
   const [data, setData] = useState<FichaData | null>(null);
   const [tab, setTab] = useState<
-    "geral" | "modulos" | "acessos" | "contatos" | "pendencias" | "visitas" | "historico"
+    "geral" | "modulos" | "checklist" | "acessos" | "contatos" | "pendencias" | "visitas" | "historico"
   >("geral");
   const [showAcessosModal, setShowAcessosModal] = useState(false);
+
+  // Checklist de implantação / atualização
+  const [checklists, setChecklists] = useState<
+    {
+      id: number;
+      categoria: string;
+      etapa: string;
+      concluido: number;
+      concluido_por: string | null;
+      concluido_em: string | null;
+    }[]
+  >([]);
+  const [chkCat, setChkCat] = useState<"ATUALIZACAO" | "IMPLANTACAO" | "ROTINA">("ATUALIZACAO");
+  const [chkEtapa, setChkEtapa] = useState("");
 
   // Novo contato
   const [cNome, setCNome] = useState("");
@@ -114,10 +130,60 @@ export function ClienteFichaDrawer({
   const [cEmail, setCEmail] = useState("");
 
   async function loadFicha() {
-    const res = await fetch(`/api/clientes/${clienteId}`);
+    const [res, chkRes] = await Promise.all([
+      fetch(`/api/clientes/${clienteId}`),
+      fetch(`/api/clientes/${clienteId}/checklists`),
+    ]);
     if (res.ok) {
       setData(await res.json());
     }
+    if (chkRes.ok) {
+      setChecklists((await chkRes.json()).itens || []);
+    }
+  }
+
+  async function applyChecklistTemplate(template: "ATUALIZACAO" | "IMPLANTACAO") {
+    await fetch(`/api/clientes/${clienteId}/checklists`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ template }),
+    });
+    loadFicha();
+  }
+
+  async function addChecklistItem(e: React.FormEvent) {
+    e.preventDefault();
+    if (!chkEtapa.trim()) return;
+    await fetch(`/api/clientes/${clienteId}/checklists`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ categoria: chkCat, etapa: chkEtapa.trim() }),
+    });
+    setChkEtapa("");
+    loadFicha();
+  }
+
+  async function toggleChecklist(itemId: number, concluido: boolean) {
+    await fetch(`/api/clientes/${clienteId}/checklists`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ itemId, concluido }),
+    });
+    loadFicha();
+  }
+
+  async function deleteChecklist(itemId: number) {
+    await fetch(`/api/clientes/${clienteId}/checklists?itemId=${itemId}`, {
+      method: "DELETE",
+    });
+    loadFicha();
+  }
+
+  function buildWhatsAppUrl(rawPhone: string, contactName: string, clienteNome: string): string {
+    const digits = rawPhone.replace(/\D/g, "");
+    const phone = digits.length <= 11 && !digits.startsWith("55") ? `55${digits}` : digits;
+    const msg = `Olá ${contactName}, aqui é ${user.nome} do suporte técnico Martinez & Carvalho (Fiorilli) referente a ${clienteNome}.`;
+    return `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
   }
 
   useEffect(() => {
@@ -233,6 +299,7 @@ export function ClienteFichaDrawer({
             [
               ["geral", "Geral"],
               ["modulos", `Módulos (${data.modulos.length})`],
+              ["checklist", `Checklist (${checklists.filter((i) => i.concluido).length}/${checklists.length})`],
               ["acessos", `Acessos (${data.acessos.length})`],
               ["contatos", `Contatos (${data.contatos.length})`],
               ["pendencias", `Pendências (${data.pendencias.length})`],
@@ -335,6 +402,150 @@ export function ClienteFichaDrawer({
             </div>
           )}
 
+          {tab === "checklist" && (
+            <div className="space-y-4">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-[#0F294A] uppercase flex items-center gap-1.5">
+                      <ListChecks className="w-4 h-4 text-[#0284C7]" />
+                      Checklist de Implantação e Atualização
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Roteiro padronizado salvo no banco para evitar etapas esquecidas.
+                    </p>
+                  </div>
+                  {user.permissoes.editar_clientes && (
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        onClick={() => applyChecklistTemplate("ATUALIZACAO")}
+                        className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-lg"
+                      >
+                        + Roteiro Atualização
+                      </button>
+                      <button
+                        onClick={() => applyChecklistTemplate("IMPLANTACAO")}
+                        className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#0F294A] hover:bg-[#163A66] text-white rounded-lg"
+                      >
+                        + Roteiro Implantação
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {checklists.length > 0 && (
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px] font-semibold text-slate-600">
+                      <span>
+                        Progresso: {checklists.filter((i) => i.concluido).length} de {checklists.length} etapas concluídas
+                      </span>
+                      <span>
+                        {Math.round(
+                          (checklists.filter((i) => i.concluido).length / checklists.length) * 100
+                        )}
+                        %
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-emerald-500 transition-all"
+                        style={{
+                          width: `${Math.round(
+                            (checklists.filter((i) => i.concluido).length / checklists.length) * 100
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {user.permissoes.editar_clientes && (
+                  <form onSubmit={addChecklistItem} className="flex flex-wrap gap-2 pt-1">
+                    <select
+                      value={chkCat}
+                      onChange={(e) =>
+                        setChkCat(e.target.value as "ATUALIZACAO" | "IMPLANTACAO" | "ROTINA")
+                      }
+                      className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="ATUALIZACAO">Atualização</option>
+                      <option value="IMPLANTACAO">Implantação</option>
+                      <option value="ROTINA">Rotina</option>
+                    </select>
+                    <input
+                      value={chkEtapa}
+                      onChange={(e) => setChkEtapa(e.target.value)}
+                      placeholder="Adicionar etapa personalizada..."
+                      className="flex-1 min-w-[200px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                    />
+                    <button
+                      type="submit"
+                      className="px-3 py-1.5 text-xs font-semibold bg-[#0284C7] text-white rounded-lg flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Adicionar
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {checklists.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-6">
+                  Nenhuma etapa cadastrada. Use os botões acima para carregar o roteiro padrão de Atualização ou Implantação.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {checklists.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`p-3 rounded-xl border flex items-start justify-between gap-3 text-xs transition-colors ${
+                        item.concluido
+                          ? "bg-emerald-50/50 border-emerald-200"
+                          : "bg-white border-slate-200"
+                      }`}
+                    >
+                      <label className="flex items-start gap-2.5 cursor-pointer flex-1">
+                        <input
+                          type="checkbox"
+                          disabled={!user.permissoes.editar_clientes}
+                          checked={Boolean(item.concluido)}
+                          onChange={(e) => toggleChecklist(item.id, e.target.checked)}
+                          className="mt-0.5 w-4 h-4 accent-emerald-600"
+                        />
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                              {item.categoria}
+                            </span>
+                            <span
+                              className={`font-semibold ${
+                                item.concluido ? "line-through text-slate-500" : "text-slate-900"
+                              }`}
+                            >
+                              {item.etapa}
+                            </span>
+                          </div>
+                          {Boolean(item.concluido) && item.concluido_por && (
+                            <p className="text-[10px] text-emerald-700 mt-0.5">
+                              Concluído por {item.concluido_por} em {formatDateTimeBR(item.concluido_em)}
+                            </p>
+                          )}
+                        </div>
+                      </label>
+                      {user.permissoes.editar_clientes && (
+                        <button
+                          onClick={() => deleteChecklist(item.id)}
+                          className="p-1 text-slate-400 hover:text-red-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {tab === "acessos" && (
             <div className="space-y-3">
               <div className="flex justify-between items-center">
@@ -411,27 +622,45 @@ export function ClienteFichaDrawer({
                 <p className="text-xs text-slate-500">Nenhum contato cadastrado.</p>
               ) : (
                 <div className="space-y-2">
-                  {data.contatos.map((ct) => (
-                    <div
-                      key={ct.id}
-                      className="p-3 rounded-lg border border-slate-200 flex items-center justify-between text-xs"
-                    >
-                      <div>
-                        <p className="font-bold text-slate-900">{ct.nome}</p>
-                        <p className="text-slate-500">
-                          {[ct.cargo, ct.telefone, ct.email].filter(Boolean).join(" • ")}
-                        </p>
+                  {data.contatos.map((ct) => {
+                    const phone = ct.whatsapp || ct.telefone;
+                    return (
+                      <div
+                        key={ct.id}
+                        className="p-3 rounded-lg border border-slate-200 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <p className="font-bold text-slate-900">{ct.nome}</p>
+                          <p className="text-slate-500">
+                            {[ct.cargo, ct.setor, ct.telefone, ct.whatsapp, ct.email]
+                              .filter(Boolean)
+                              .join(" • ")}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {phone && (
+                            <a
+                              href={buildWhatsAppUrl(phone, ct.nome, c.entidade_nome)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Abrir conversa no WhatsApp com mensagem pronta"
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold flex items-center gap-1 text-[11px]"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                            </a>
+                          )}
+                          {user.permissoes.editar_clientes && (
+                            <button
+                              onClick={() => removeContato(ct.id)}
+                              className="p-1 text-slate-400 hover:text-red-600"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      {user.permissoes.editar_clientes && (
-                        <button
-                          onClick={() => removeContato(ct.id)}
-                          className="p-1 text-slate-400 hover:text-red-600"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
