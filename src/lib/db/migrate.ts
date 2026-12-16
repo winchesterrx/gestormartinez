@@ -416,6 +416,9 @@ export const SCHEMA_STATEMENTS: string[] = [
     data_retorno DATE NULL,
     horario_saida VARCHAR(20) NULL,
     veiculo VARCHAR(120) NULL,
+    veiculo_nome VARCHAR(120) NULL,
+    veiculo_placa VARCHAR(20) NULL,
+    paradas_json LONGTEXT NULL,
     equipe_json TEXT NOT NULL,
     orientacoes TEXT NULL,
     status ENUM('AGENDADA','EM_ANDAMENTO','CONCLUIDA','CANCELADA') NOT NULL DEFAULT 'AGENDADA',
@@ -554,6 +557,23 @@ export async function runMigrations(externalConn?: mysql.Connection) {
       const exists = Number((colRows as { cnt: number }[])[0]?.cnt || 0) > 0;
       if (!exists) {
         await conn.execute(`ALTER TABLE entidades ADD COLUMN ${col} ${def}`);
+      }
+    }
+
+    const viagemCols: [string, string][] = [
+      ["veiculo_nome", "VARCHAR(120) NULL"],
+      ["veiculo_placa", "VARCHAR(20) NULL"],
+      ["paradas_json", "LONGTEXT NULL"],
+    ];
+    for (const [col, def] of viagemCols) {
+      const [colRows] = await conn.execute(
+        `SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'viagens' AND COLUMN_NAME = ?`,
+        [col]
+      );
+      const exists = Number((colRows as { cnt: number }[])[0]?.cnt || 0) > 0;
+      if (!exists) {
+        await conn.execute(`ALTER TABLE viagens ADD COLUMN ${col} ${def}`);
       }
     }
 

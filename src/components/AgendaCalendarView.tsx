@@ -60,6 +60,14 @@ interface VisitaItem {
   proximo_acompanhamento: string | null;
 }
 
+interface ViagemParada {
+  cliente_id: number;
+  cliente_nome: string;
+  sistema_sigla: "SIS" | "SIE" | "SAS" | "SBB";
+  tecnicos: { id: number; nome: string }[];
+  orientacoes?: string | null;
+}
+
 interface ViagemItem {
   id: number;
   cliente_id: number;
@@ -72,11 +80,28 @@ interface ViagemItem {
   data_retorno: string | null;
   horario_saida: string | null;
   veiculo: string | null;
+  veiculo_nome: string | null;
+  veiculo_placa: string | null;
+  paradas: ViagemParada[];
   equipe: { id: number; nome: string }[];
   orientacoes: string | null;
   status: "AGENDADA" | "EM_ANDAMENTO" | "CONCLUIDA" | "CANCELADA";
   criado_por_nome: string;
 }
+
+const SETOR_LABELS: Record<string, string> = {
+  SIS: "Saúde (SIS)",
+  SIE: "Ensino (SIE)",
+  SAS: "Social (SAS)",
+  SBB: "Biblioteca (SBB)",
+};
+
+const SETOR_PILL: Record<string, string> = {
+  SIS: "bg-teal-100 text-teal-800",
+  SIE: "bg-blue-100 text-blue-800",
+  SAS: "bg-amber-100 text-amber-800",
+  SBB: "bg-purple-100 text-purple-800",
+};
 
 interface CalendarEvent {
   uid: string;
@@ -189,15 +214,22 @@ export function AgendaCalendarView({
   const allEvents = useMemo<CalendarEvent[]>(() => {
     const evs: CalendarEvent[] = [];
 
-    // 1. Viagens da Equipe (cor única Laranja + ícone CarFront, podendo abranger múltiplos dias)
+    // 1. Viagens da Equipe (cor única Laranja + ícone CarFront, com paradas/encaixes!)
     for (const vg of viagens) {
       const days = getDateRangeYMD(vg.data_saida, vg.data_retorno);
+      const paradas = vg.paradas && vg.paradas.length > 0 ? vg.paradas : [];
+      const firstCity = paradas[0]?.cliente_nome || vg.cliente_nome;
+      const extraCount = paradas.length > 1 ? paradas.length - 1 : 0;
+      const titleLabel =
+        extraCount > 0
+          ? `${firstCity} +${extraCount} encaixe${extraCount > 1 ? "s" : ""}`
+          : `${firstCity} — ${vg.titulo}`;
       for (const dStr of days) {
         evs.push({
           uid: `vg-${vg.id}-${dStr}`,
           kind: "VIAGEM",
           dateStr: dStr,
-          title: `${vg.cliente_nome} — ${vg.titulo}`,
+          title: titleLabel,
           subtitle: vg.equipe.map((m) => m.nome.split(" ")[0]).join(", "),
           tecnicoIds: vg.equipe.map((m) => m.id),
           sistemaSigla: vg.sistema_sigla,
@@ -835,33 +867,69 @@ export function AgendaCalendarView({
                   </span>
                 </div>
                 <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 col-span-2 sm:col-span-1">
-                  <span className="text-[10px] text-slate-500 block">Veículo / Transp.</span>
-                  <span className="font-bold text-slate-900">
-                    {viagemView.veiculo || "A definir"}
+                  <span className="text-[10px] text-slate-500 block">Carro / Placa</span>
+                  <span className="font-bold text-slate-900 block">
+                    {viagemView.veiculo_nome || viagemView.veiculo || "A definir"}
                   </span>
+                  {viagemView.veiculo_placa && (
+                    <span className="inline-block mt-0.5 px-1.5 py-0.2 rounded bg-slate-800 text-white font-mono text-[10px] font-bold tracking-wider">
+                      {viagemView.veiculo_placa}
+                    </span>
+                  )}
                 </div>
               </div>
 
-              {/* Equipe Escalada */}
+              {/* Roteiro de Paradas e Encaixes */}
               <div>
                 <span className="text-[11px] font-bold text-[#0F294A] uppercase flex items-center gap-1.5 mb-2">
-                  <Users className="w-3.5 h-3.5 text-orange-500" /> Equipe Escalada ({viagemView.equipe.length})
+                  <MapPin className="w-3.5 h-3.5 text-orange-500" />
+                  Roteiro &amp; Encaixes ({viagemView.paradas?.length || 1})
                 </span>
-                <div className="flex flex-wrap gap-2">
-                  {viagemView.equipe.map((m) => (
-                    <span
-                      key={m.id}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-orange-950 font-semibold"
+                <div className="space-y-2">
+                  {(viagemView.paradas || []).map((p, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-orange-200/80 bg-orange-50/40 p-3 space-y-1.5"
                     >
-                      <span className="w-5 h-5 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center">
-                        {m.nome
-                          .split(" ")
-                          .map((p) => p[0])
-                          .slice(0, 2)
-                          .join("")}
-                      </span>
-                      {m.nome}
-                    </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="w-5 h-5 rounded-full bg-orange-500 text-white text-[10px] font-extrabold flex items-center justify-center">
+                            {idx + 1}
+                          </span>
+                          <span className="font-bold text-slate-900">
+                            {p.cliente_nome}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              SETOR_PILL[p.sistema_sigla] || "bg-slate-100 text-slate-700"
+                            }`}
+                          >
+                            {SETOR_LABELS[p.sistema_sigla] || p.sistema_sigla}
+                          </span>
+                        </div>
+                        {idx > 0 && (
+                          <span className="text-[10px] font-bold uppercase text-orange-700 bg-orange-100 px-2 py-0.5 rounded-full">
+                            Encaixe
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 pl-7">
+                        <Users className="w-3 h-3 text-slate-400" />
+                        {p.tecnicos.map((t) => (
+                          <span
+                            key={t.id}
+                            className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[11px] font-semibold text-slate-800"
+                          >
+                            {t.nome}
+                          </span>
+                        ))}
+                      </div>
+                      {p.orientacoes && (
+                        <p className="text-[11px] text-slate-700 pl-7 pt-0.5">
+                          {p.orientacoes}
+                        </p>
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>
@@ -1023,9 +1091,6 @@ function ViagemFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [clienteId, setClienteId] = useState(
-    item?.cliente_id ? String(item.cliente_id) : clientes[0] ? String(clientes[0].id) : ""
-  );
   const [titulo, setTitulo] = useState(item?.titulo || "");
   const [objetivo, setObjetivo] = useState(item?.objetivo || "IMPLANTACAO");
   const [dataSaida, setDataSaida] = useState(
@@ -1035,35 +1100,123 @@ function ViagemFormModal({
     item?.data_retorno ? String(item.data_retorno).slice(0, 10) : ""
   );
   const [horarioSaida, setHorarioSaida] = useState(item?.horario_saida || "07:30");
-  const [veiculo, setVeiculo] = useState(item?.veiculo || "");
-  const [selectedTeamIds, setSelectedTeamIds] = useState<number[]>(
-    item?.equipe?.map((m) => m.id) || []
-  );
+  const [veiculoNome, setVeiculoNome] = useState(item?.veiculo_nome || item?.veiculo || "");
+  const [veiculoPlaca, setVeiculoPlaca] = useState(item?.veiculo_placa || "");
   const [orientacoes, setOrientacoes] = useState(item?.orientacoes || "");
   const [status, setStatus] = useState<ViagemItem["status"]>(item?.status || "AGENDADA");
+
+  // Paradas / Encaixes na mesma viagem (cada parada define: Setor + Município + Quem vai + Orientações)
+  const [paradas, setParadas] = useState<
+    {
+      sistema_sigla: "SIS" | "SIE" | "SAS" | "SBB";
+      cliente_id: string;
+      tecnicoIds: number[];
+      orientacoes: string;
+    }[]
+  >(() => {
+    if (item?.paradas && item.paradas.length > 0) {
+      return item.paradas.map((p) => ({
+        sistema_sigla: p.sistema_sigla,
+        cliente_id: String(p.cliente_id),
+        tecnicoIds: p.tecnicos.map((t) => t.id),
+        orientacoes: p.orientacoes || "",
+      }));
+    }
+    const first = clientes[0];
+    return [
+      {
+        sistema_sigla: first?.sistema_sigla || "SIS",
+        cliente_id: first ? String(first.id) : "",
+        tecnicoIds: [],
+        orientacoes: "",
+      },
+    ];
+  });
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function toggleMember(id: number) {
-    setSelectedTeamIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+  function addParada() {
+    const first = clientes[0];
+    setParadas((prev) => [
+      ...prev,
+      {
+        sistema_sigla: first?.sistema_sigla || "SIS",
+        cliente_id: first ? String(first.id) : "",
+        tecnicoIds: [],
+        orientacoes: "",
+      },
+    ]);
+  }
+
+  function removeParada(idx: number) {
+    setParadas((prev) => prev.filter((_, i) => i !== idx));
+  }
+
+  function updateParada(
+    idx: number,
+    patch: Partial<{
+      sistema_sigla: "SIS" | "SIE" | "SAS" | "SBB";
+      cliente_id: string;
+      tecnicoIds: number[];
+      orientacoes: string;
+    }>
+  ) {
+    setParadas((prev) =>
+      prev.map((p, i) => {
+        if (i !== idx) return p;
+        const next = { ...p, ...patch };
+        // Se trocou de setor, seleciona automaticamente o primeiro cliente daquele setor
+        if (patch.sistema_sigla && patch.sistema_sigla !== p.sistema_sigla) {
+          const firstInSys = clientes.find((c) => c.sistema_sigla === patch.sistema_sigla);
+          next.cliente_id = firstInSys ? String(firstInSys.id) : "";
+        }
+        return next;
+      })
+    );
+  }
+
+  function toggleParadaTech(idx: number, tecId: number) {
+    setParadas((prev) =>
+      prev.map((p, i) => {
+        if (i !== idx) return p;
+        const exists = p.tecnicoIds.includes(tecId);
+        return {
+          ...p,
+          tecnicoIds: exists
+            ? p.tecnicoIds.filter((x) => x !== tecId)
+            : [...p.tecnicoIds, tecId],
+        };
+      })
     );
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!clienteId) {
-      setError("Selecione o cliente/município de destino.");
-      return;
+
+    const formattedParadas: ViagemParada[] = [];
+    for (let i = 0; i < paradas.length; i++) {
+      const p = paradas[i];
+      const cli = clientes.find((c) => String(c.id) === p.cliente_id);
+      if (!cli) {
+        setError(`Selecione o município/cliente na parada ${i + 1}.`);
+        return;
+      }
+      if (p.tecnicoIds.length === 0) {
+        setError(`Selecione pelo menos 1 técnico na parada ${i + 1} (${cli.entidade_nome}).`);
+        return;
+      }
+      formattedParadas.push({
+        cliente_id: cli.id,
+        cliente_nome: cli.entidade_nome,
+        sistema_sigla: p.sistema_sigla,
+        tecnicos: tecnicos
+          .filter((t) => p.tecnicoIds.includes(t.id))
+          .map((t) => ({ id: t.id, nome: t.nome })),
+        orientacoes: p.orientacoes.trim() || null,
+      });
     }
-    if (selectedTeamIds.length === 0) {
-      setError("Selecione pelo menos 1 técnico que vai nessa viagem.");
-      return;
-    }
-    const equipe = tecnicos
-      .filter((t) => selectedTeamIds.includes(t.id))
-      .map((t) => ({ id: t.id, nome: t.nome }));
 
     setSaving(true);
     try {
@@ -1072,14 +1225,16 @@ function ViagemFormModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           id: item?.id,
-          cliente_id: Number(clienteId),
-          titulo: titulo.trim() || `Viagem — ${objetivo.replace(/_/g, " ")}`,
+          titulo:
+            titulo.trim() ||
+            `Rota ${formattedParadas.map((p) => p.cliente_nome).join(" / ")}`,
           objetivo,
           data_saida: dataSaida,
           data_retorno: dataRetorno || null,
           horario_saida: horarioSaida || null,
-          veiculo: veiculo || null,
-          equipe,
+          veiculo_nome: veiculoNome || null,
+          veiculo_placa: veiculoPlaca || null,
+          paradas: formattedParadas,
           orientacoes: orientacoes || null,
           status,
         }),
@@ -1105,17 +1260,17 @@ function ViagemFormModal({
     <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4 overflow-y-auto">
       <form
         onSubmit={handleSubmit}
-        className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden"
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden"
       >
-        <div className="bg-gradient-to-r from-orange-500 to-amber-500 text-white px-5 py-4 flex items-center justify-between">
+        <div className="bg-gradient-to-r from-orange-500 to-amber-500 text-white px-5 py-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <CarFront className="w-5 h-5" />
             <div>
               <h3 className="text-sm font-extrabold">
-                {mode === "edit" ? "Editar Viagem da Equipe" : "Agendar Nova Viagem da Equipe"}
+                {mode === "edit" ? "Editar Viagem e Encaixes" : "Agendar Viagem com Encaixes"}
               </h3>
               <p className="text-[11px] text-orange-50">
-                Exclusivo da coordenação • Destaque exclusivo em laranja no calendário
+                Defina o carro, placa, paradas/encaixes por setor e quais técnicos descem em cada cidade
               </p>
             </div>
           </div>
@@ -1131,43 +1286,22 @@ function ViagemFormModal({
             </div>
           )}
 
+          {/* Título + Objetivo */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="sm:col-span-2">
-              <label className="block font-semibold text-slate-700 mb-1">
-                Município / Cliente de Destino *
-              </label>
-              <select
-                required
-                value={clienteId}
-                onChange={(e) => setClienteId(e.target.value)}
-                className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
-              >
-                <option value="">-- Selecione o cliente --</option>
-                {clientes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.entidade_nome} ({c.uf}) — {c.sistema_nome} ({c.sistema_sigla})
-                  </option>
-                ))}
-              </select>
-            </div>
-
             <div>
               <label className="block font-semibold text-slate-700 mb-1">
-                Título da Viagem *
+                Título / Rota da Viagem *
               </label>
               <input
                 required
                 value={titulo}
                 onChange={(e) => setTitulo(e.target.value)}
-                placeholder="Ex.: Treinamento e-SUS e Farmácia"
+                placeholder="Ex.: Rota Ouroeste + Fernandópolis"
                 className="w-full px-3 py-2 border border-slate-300 rounded-xl"
               />
             </div>
-
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
-                Objetivo
-              </label>
+              <label className="block font-semibold text-slate-700 mb-1">Objetivo Geral</label>
               <select
                 value={objetivo}
                 onChange={(e) => setObjetivo(e.target.value)}
@@ -1182,92 +1316,198 @@ function ViagemFormModal({
             </div>
           </div>
 
-          {/* Datas, Horário e Veículo */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          {/* Datas, Horário + Carro e Placa */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 bg-slate-50 border border-slate-200 rounded-xl p-3">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Data de Saída *
+              <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                Data Saída *
               </label>
               <input
                 type="date"
                 required
                 value={dataSaida}
                 onChange={(e) => setDataSaida(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+                className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Data de Retorno
+              <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                Data Retorno
               </label>
               <input
                 type="date"
                 value={dataRetorno}
                 onChange={(e) => setDataRetorno(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+                className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Horário Saída
+              <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                Horário
               </label>
               <input
                 type="time"
                 value={horarioSaida}
                 onChange={(e) => setHorarioSaida(e.target.value)}
-                className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+                className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Veículo / Transp.
+              <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                Nome / Modelo Carro
               </label>
               <input
-                value={veiculo}
-                onChange={(e) => setVeiculo(e.target.value)}
-                placeholder="Ex.: Carro empresa"
-                className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+                value={veiculoNome}
+                onChange={(e) => setVeiculoNome(e.target.value)}
+                placeholder="Ex.: Onix Prata"
+                className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white"
+              />
+            </div>
+            <div>
+              <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                Placa
+              </label>
+              <input
+                value={veiculoPlaca}
+                onChange={(e) => setVeiculoPlaca(e.target.value.toUpperCase())}
+                placeholder="ABC-1D23"
+                maxLength={12}
+                className="w-full px-2 py-1.5 border border-slate-300 rounded-lg bg-white font-mono uppercase"
               />
             </div>
           </div>
 
-          {/* Seleção Visual de Membros da Equipe */}
-          <div className="bg-orange-50/50 border border-orange-200/80 rounded-xl p-3.5 space-y-2">
-            <label className="block text-[11px] font-bold text-orange-950 uppercase">
-              Selecione os Membros da Equipe que vão na viagem *
-            </label>
-            <div className="flex flex-wrap gap-2">
-              {tecnicos.map((t) => {
-                const selected = selectedTeamIds.includes(t.id);
-                return (
-                  <button
-                    type="button"
-                    key={t.id}
-                    onClick={() => toggleMember(t.id)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-all ${
-                      selected
-                        ? "bg-orange-500 text-white border-orange-600 shadow-sm"
-                        : "bg-white text-slate-700 border-slate-200 hover:border-orange-300"
-                    }`}
-                  >
-                    {selected && <Check className="w-3.5 h-3.5" />}
-                    {t.nome}
-                  </button>
-                );
-              })}
+          {/* Paradas e Encaixes na mesma viagem */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-[#0F294A] uppercase flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-orange-500" />
+                Paradas e Encaixes na Mesma Viagem ({paradas.length})
+              </span>
+              <button
+                type="button"
+                onClick={addParada}
+                className="px-2.5 py-1 rounded-lg bg-orange-100 hover:bg-orange-200 text-orange-900 font-bold text-[11px] flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" /> Adicionar Encaixe
+              </button>
             </div>
+
+            {paradas.map((p, idx) => {
+              const clientesDoSetor = clientes.filter(
+                (c) => c.sistema_sigla === p.sistema_sigla
+              );
+              return (
+                <div
+                  key={idx}
+                  className="bg-orange-50/40 border border-orange-200/80 rounded-xl p-3.5 space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold text-orange-900 uppercase">
+                      {idx === 0 ? "Parada 1 — Destino Principal" : `Encaixe ${idx + 1}`}
+                    </span>
+                    {paradas.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => removeParada(idx)}
+                        className="text-red-500 hover:text-red-700 text-[11px] font-semibold flex items-center gap-0.5"
+                      >
+                        <Trash2 className="w-3 h-3" /> Remover
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                        Setor de Atendimento *
+                      </label>
+                      <select
+                        value={p.sistema_sigla}
+                        onChange={(e) =>
+                          updateParada(idx, {
+                            sistema_sigla: e.target.value as "SIS" | "SIE" | "SAS" | "SBB",
+                          })
+                        }
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="SIS">Saúde (SIS)</option>
+                        <option value="SIE">Ensino (SIE)</option>
+                        <option value="SAS">Social (SAS)</option>
+                        <option value="SBB">Biblioteca (SBB)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                        Município / Cliente *
+                      </label>
+                      <select
+                        required
+                        value={p.cliente_id}
+                        onChange={(e) =>
+                          updateParada(idx, { cliente_id: e.target.value })
+                        }
+                        className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                      >
+                        <option value="">-- Selecione o município --</option>
+                        {clientesDoSetor.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.entidade_nome} ({c.uf})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
+                      Quem vai atender nesta parada? *
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {tecnicos.map((t) => {
+                        const sel = p.tecnicoIds.includes(t.id);
+                        return (
+                          <button
+                            type="button"
+                            key={t.id}
+                            onClick={() => toggleParadaTech(idx, t.id)}
+                            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 border transition-all ${
+                              sel
+                                ? "bg-orange-500 text-white border-orange-600"
+                                : "bg-white text-slate-700 border-slate-200 hover:border-orange-300"
+                            }`}
+                          >
+                            {sel && <Check className="w-3 h-3" />}
+                            {t.nome}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <input
+                    value={p.orientacoes}
+                    onChange={(e) =>
+                      updateParada(idx, { orientacoes: e.target.value })
+                    }
+                    placeholder="Orientações específicas para esta parada/encaixe (opcional)"
+                    className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+              );
+            })}
           </div>
 
-          {/* Orientações */}
+          {/* Orientações Gerais */}
           <div>
             <label className="block font-semibold text-slate-700 mb-1">
-              Orientações para a Equipe
+              Orientações Gerais da Viagem
             </label>
             <textarea
-              rows={3}
+              rows={2}
               value={orientacoes}
               onChange={(e) => setOrientacoes(e.target.value)}
-              placeholder="Ex.: Procurar o secretário João na Secretaria de Saúde, levar notebook com base atualizada, validar integração RNDS e coletar assinatura do termo..."
+              placeholder="Ex.: Abastecer antes de sair, levar notebooks atualizados, confirmar chegada no grupo..."
               className="w-full px-3 py-2 border border-slate-300 rounded-xl"
             />
           </div>
@@ -1278,7 +1518,7 @@ function ViagemFormModal({
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as ViagemItem["status"])}
-                className="px-3 py-2 border border-slate-300 rounded-xl bg-white"
+                className="px-3 py-1.5 border border-slate-300 rounded-xl bg-white"
               >
                 <option value="AGENDADA">Agendada</option>
                 <option value="EM_ANDAMENTO">Em Andamento</option>

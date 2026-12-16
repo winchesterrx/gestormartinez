@@ -22,7 +22,8 @@ export async function GET(req: NextRequest) {
   }
 
   const acessos = await query(
-    `SELECT a.id, a.cliente_id, e.nome AS cliente_nome, s.sigla AS sistema_sigla,
+    `SELECT a.id, a.cliente_id, c.entidade_id, e.nome AS cliente_nome, e.uf AS cliente_uf,
+            s.sigla AS sistema_sigla, s.nome AS sistema_nome,
             a.descricao, a.tipo, a.categoria_link, a.nome_servidor,
             a.ip_interno, a.ip_externo, a.porta, a.host, a.id_remoto, a.usuario_acesso,
             (a.credencial_criptografada IS NOT NULL AND a.credencial_criptografada != '') AS tem_credencial,
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
      JOIN entidades e ON e.id = c.entidade_id
      JOIN sistemas s ON s.id = c.sistema_id
      WHERE ${conds.join(" AND ")}
-     ORDER BY e.nome ASC, a.id ASC`,
+     ORDER BY e.nome ASC, s.ordem ASC, a.id ASC`,
     params
   );
 

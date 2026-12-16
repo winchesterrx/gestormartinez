@@ -4,6 +4,31 @@ import { requireAuth } from "@/lib/security/auth";
 import { query, execute } from "@/lib/db/pool";
 import { logAudit } from "@/lib/audit";
 
+const paradaSchema = z.object({
+  cliente_id: z.number().int().positive(),
+  cliente_nome: z.string().min(1),
+  sistema_sigla: z.enum(["SIS", "SIE", "SAS", "SBB"]),
+  tecnicos: z
+    .array(z.object({ id: z.number().int().positive(), nome: z.string().min(1) }))
+    .min(1, "Defina ao menos 1 técnico para cada parada/encaixe"),
+  orientacoes: z.string().max(2000).optional().nullable(),
+});
+
+const viagemSchema = z.object({
+  cliente_id: z.number().int().positive().optional(),
+  titulo: z.string().min(2, "Informe um título para a viagem").max(180),
+  objetivo: z.string().max(120).default("VISITA_PRESENCIAL"),
+  data_saida: z.string().min(8, "Informe a data de saída"),
+  data_retorno: z.string().nullable().optional(),
+  horario_saida: z.string().max(20).nullable().optional(),
+  veiculo: z.string().max(120).nullable().optional(),
+  veiculo_nome: z.string().max(120).nullable().optional(),
+  veiculo_placa: z.string().max(20).nullable().optional(),
+  paradas: z.array(paradaSchema).min(1, "Adicione ao menos 1 destino/parada na viagem"),
+  orientacoes: z.string().max(4000).nullable().optional(),
+  status: z.enum(["AGENDADA", "EM_ANDAMENTO", "CONCLUIDA", "CANCELADA"]).default("AGENDADA"),
+});
+
 export async function GET() {
   const auth = await requireAuth();
   if (auth.error) return auth.error;
@@ -20,6 +45,9 @@ export async function GET() {
     data_retorno: string | null;
     horario_saida: string | null;
     veiculo: string | null;
+    veiculo_nome: string | null;
+    veiculo_placa: string | null;
+    paradas_json: string | null;
     equipe_json: string;
     orientacoes: string | null;
     status: string;
@@ -37,31 +65,62 @@ export async function GET() {
 
   const viagens = rows.map((r) => {
     let equipe: { id: number; nome: string }[] = [];
+    let paradas: {
+      cliente_id: number;
+      cliente_nome: string;
+      sistema_sigla: "SIS" | "SIE" | "SAS" | "SBB";
+      tecnicos: { id: number; nome: string }[];
+      orientacoes?: string | null;
+    }[] = [];
+
     try {
       equipe = JSON.parse(r.equipe_json || "[]");
     } catch {
       equipe = [];
     }
-    return { ...r, equipe };
+    try {
+      if (r.paradas_json) {
+        paradas = JSON.parse(r.paradas_json);
+      }
+    } catch {
+      paradas = [];
+    }
+
+    // Retrocompatibilidade com viagens antigas sem paradas_json
+    if (paradas.length === 0) {
+      paradas = [
+        {
+          cliente_id: r.cliente_id,
+          cliente_nome: r.cliente_nome,
+          sistema_sigla: r.sistema_sigla as "SIS" | "SIE" | "SAS" | "SBB",
+          tecnicos: equipe,
+          orientacoes: null,
+        },
+      ];
+    }
+
+    return {
+      ...r,
+      veiculo_nome: r.veiculo_nome || r.veiculo || null,
+      equipe,
+      paradas,
+    };
   });
 
   return NextResponse.json({ viagens });
 }
 
-const viagemSchema = z.object({
-  cliente_id: z.number().int().positive("Selecione o cliente/município"),
-  titulo: z.string().min(2, "Informe um título para a viagem").max(180),
-  objetivo: z.string().max(120).default("VISITA_PRESENCIAL"),
-  data_saida: z.string().min(8, "Informe a data de saída"),
-  data_retorno: z.string().nullable().optional(),
-  horario_saida: z.string().max(20).nullable().optional(),
-  veiculo: z.string().max(120).nullable().optional(),
-  equipe: z
-    .array(z.object({ id: z.number().int().positive(), nome: z.string().min(1) }))
-    .min(1, "Selecione pelo menos 1 membro da equipe para a viagem"),
-  orientacoes: z.string().max(4000).nullable().optional(),
-  status: z.enum(["AGENDADA", "EM_ANDAMENTO", "CONCLUIDA", "CANCELADA"]).default("AGENDADA"),
-});
+function collectUniqueTeam(
+  paradas: { tecnicos: { id: number; nome: string }[] }[]
+): { id: number; nome: string }[] {
+  const map = new Map<number, { id: number; nome: string }>();
+  for (const p of paradas) {
+    for (const t of p.tecnicos) {
+      if (!map.has(t.id)) map.set(t.id, t);
+    }
+  }
+  return Array.from(map.values());
+}
 
 export async function POST(req: NextRequest) {
   const auth = await requireAuth();
@@ -84,20 +143,28 @@ export async function POST(req: NextRequest) {
   }
 
   const d = parsed.data;
+  const primaryClienteId = d.paradas[0].cliente_id;
+  const equipeUnica = collectUniqueTeam(d.paradas);
+  const veicDisplay = [d.veiculo_nome, d.veiculo_placa].filter(Boolean).join(" • ") || d.veiculo || null;
+
   const res = await execute(
     `INSERT INTO viagens
       (cliente_id, titulo, objetivo, data_saida, data_retorno, horario_saida,
-       veiculo, equipe_json, orientacoes, status, criado_por, criado_por_nome)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       veiculo, veiculo_nome, veiculo_placa, paradas_json, equipe_json, orientacoes,
+       status, criado_por, criado_por_nome)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
-      d.cliente_id,
+      primaryClienteId,
       d.titulo.trim(),
       d.objetivo,
       d.data_saida,
       d.data_retorno || null,
       d.horario_saida || null,
-      d.veiculo || null,
-      JSON.stringify(d.equipe),
+      veicDisplay,
+      d.veiculo_nome?.trim() || null,
+      d.veiculo_placa?.trim().toUpperCase() || null,
+      JSON.stringify(d.paradas),
+      JSON.stringify(equipeUnica),
       d.orientacoes || null,
       d.status,
       auth.user.id,
@@ -111,7 +178,9 @@ export async function POST(req: NextRequest) {
     operacao: "AGENDAMENTO_VIAGEM",
     entidade: "VIAGENS",
     registroId: res.insertId,
-    valorNovo: `${d.titulo.trim()} (${d.data_saida}) — Equipe: ${d.equipe.map((m) => m.nome).join(", ")}`,
+    valorNovo: `${d.titulo.trim()} (${d.data_saida}) — Paradas: ${d.paradas
+      .map((p) => `${p.cliente_nome} [${p.sistema_sigla}]`)
+      .join(" + ")}`,
   });
 
   return NextResponse.json({ ok: true, id: res.insertId }, { status: 201 });
@@ -136,17 +205,26 @@ export async function PATCH(req: NextRequest) {
   const params: unknown[] = [];
 
   for (const col of [
-    "cliente_id", "titulo", "objetivo", "data_saida", "data_retorno",
-    "horario_saida", "veiculo", "orientacoes", "status",
+    "titulo", "objetivo", "data_saida", "data_retorno",
+    "horario_saida", "veiculo", "veiculo_nome", "orientacoes", "status",
   ]) {
     if (body[col] !== undefined) {
       fields.push(`${col} = ?`);
       params.push(body[col] === "" ? null : body[col]);
     }
   }
-  if (Array.isArray(body.equipe)) {
-    fields.push("equipe_json = ?");
-    params.push(JSON.stringify(body.equipe));
+  if (body.veiculo_placa !== undefined) {
+    fields.push("veiculo_placa = ?");
+    params.push(body.veiculo_placa ? String(body.veiculo_placa).trim().toUpperCase() : null);
+  }
+  if (Array.isArray(body.paradas) && body.paradas.length > 0) {
+    const equipeUnica = collectUniqueTeam(body.paradas);
+    fields.push("cliente_id = ?", "paradas_json = ?", "equipe_json = ?");
+    params.push(
+      body.paradas[0].cliente_id,
+      JSON.stringify(body.paradas),
+      JSON.stringify(equipeUnica)
+    );
   }
 
   if (fields.length > 0) {

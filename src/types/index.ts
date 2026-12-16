@@ -76,8 +76,11 @@ export interface ClienteRow {
 export interface AcessoItem {
   id: number;
   cliente_id: number;
+  entidade_id?: number;
   cliente_nome?: string;
+  cliente_uf?: string;
   sistema_sigla?: string;
+  sistema_nome?: string;
   descricao: string;
   tipo: string;
   categoria_link: string | null;
