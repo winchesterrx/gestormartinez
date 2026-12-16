@@ -405,6 +405,27 @@ export const SCHEMA_STATEMENTS: string[] = [
     INDEX idx_ver_cliente (cliente_id, data_atualizacao),
     CONSTRAINT fk_ver_cliente FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE,
     CONSTRAINT fk_ver_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS viagens (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    cliente_id INT NOT NULL,
+    titulo VARCHAR(180) NOT NULL,
+    objetivo VARCHAR(120) NOT NULL DEFAULT 'VISITA_PRESENCIAL',
+    data_saida DATE NOT NULL,
+    data_retorno DATE NULL,
+    horario_saida VARCHAR(20) NULL,
+    veiculo VARCHAR(120) NULL,
+    equipe_json TEXT NOT NULL,
+    orientacoes TEXT NULL,
+    status ENUM('AGENDADA','EM_ANDAMENTO','CONCLUIDA','CANCELADA') NOT NULL DEFAULT 'AGENDADA',
+    criado_por INT NULL,
+    criado_por_nome VARCHAR(140) NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_viagem_data (data_saida, status),
+    CONSTRAINT fk_viagem_cliente FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE,
+    CONSTRAINT fk_viagem_criado FOREIGN KEY (criado_por) REFERENCES usuarios(id) ON DELETE SET NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 

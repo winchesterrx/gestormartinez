@@ -773,7 +773,7 @@ export function AppShell() {
             <EquipeView tecnicos={tecnicos} user={user} onReload={loadBaseMetadata} />
           )}
           {view === "agenda" && (
-            <AgendaCalendarView tecnicos={tecnicos} sistemas={sistemas} />
+            <AgendaCalendarView user={user} tecnicos={tecnicos} sistemas={sistemas} />
           )}
           {view === "pendencias" && (
             <PendenciasView tecnicos={tecnicos} sistemas={sistemas} />

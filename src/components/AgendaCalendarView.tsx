@@ -8,15 +8,22 @@ import {
   Plus,
   LayoutGrid,
   Columns,
-  Car,
+  CarFront,
   ClipboardList,
   RotateCcw,
   X,
   Search,
   AlertTriangle,
   Trash2,
+  MapPin,
+  Clock,
+  Users,
+  FileText,
+  Edit3,
+  Check,
+  Briefcase,
 } from "lucide-react";
-import type { ClienteRow, SistemaItem, TecnicoItem } from "@/types";
+import type { ClienteRow, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR, normalizeText } from "@/lib/utils";
 
 interface PendenciaItem {
@@ -52,17 +59,35 @@ interface VisitaItem {
   proximo_acompanhamento: string | null;
 }
 
+interface ViagemItem {
+  id: number;
+  cliente_id: number;
+  cliente_nome: string;
+  cliente_uf: string;
+  sistema_sigla: string;
+  titulo: string;
+  objetivo: string;
+  data_saida: string;
+  data_retorno: string | null;
+  horario_saida: string | null;
+  veiculo: string | null;
+  equipe: { id: number; nome: string }[];
+  orientacoes: string | null;
+  status: "AGENDADA" | "EM_ANDAMENTO" | "CONCLUIDA" | "CANCELADA";
+  criado_por_nome: string;
+}
+
 interface CalendarEvent {
   uid: string;
-  kind: "PENDENCIA" | "VISITA" | "RETORNO";
-  dateStr: string; // YYYY-MM-DD
+  kind: "VIAGEM" | "PENDENCIA" | "VISITA" | "RETORNO";
+  dateStr: string;
   title: string;
   subtitle: string;
-  tecnicoId: number | null;
-  tecnicoNome: string | null;
+  tecnicoIds: number[];
   sistemaSigla: string | null;
   status?: string;
   prioridade?: string;
+  rawViagem?: ViagemItem;
   rawPendencia?: PendenciaItem;
   rawVisita?: VisitaItem;
 }
@@ -80,13 +105,34 @@ function toYMD(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
+function getDateRangeYMD(startStr: string, endStr?: string | null): string[] {
+  const start = new Date(`${startStr.slice(0, 10)}T12:00:00`);
+  if (!endStr) return [startStr.slice(0, 10)];
+  const end = new Date(`${endStr.slice(0, 10)}T12:00:00`);
+  if (Number.isNaN(end.getTime()) || end < start) return [startStr.slice(0, 10)];
+  const dates: string[] = [];
+  const cur = new Date(start);
+  let guard = 0;
+  while (cur <= end && guard < 15) {
+    dates.push(toYMD(cur));
+    cur.setDate(cur.getDate() + 1);
+    guard++;
+  }
+  return dates;
+}
+
 export function AgendaCalendarView({
+  user,
   tecnicos,
   sistemas,
 }: {
+  user: UserSession;
   tecnicos: TecnicoItem[];
   sistemas: SistemaItem[];
 }) {
+  const isLeaderOrAdmin = user.perfil === "ADMIN" || user.perfil === "LIDER";
+
+  const [viagens, setViagens] = useState<ViagemItem[]>([]);
   const [pendencias, setPendencias] = useState<PendenciaItem[]>([]);
   const [visitas, setVisitas] = useState<VisitaItem[]>([]);
   const [clientes, setClientes] = useState<ClienteRow[]>([]);
@@ -96,34 +142,36 @@ export function AgendaCalendarView({
   const [modo, setModo] = useState<"mensal" | "semanal" | "kanban">("mensal");
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date());
 
-  // Filtros dinâmicos
-  const [fTipo, setFTipo] = useState<"TODOS" | "PENDENCIA" | "VISITA" | "RETORNO">("TODOS");
+  // Filtros minimalistas
+  const [fTipo, setFTipo] = useState<"TODOS" | "VIAGEM" | "PENDENCIA" | "VISITA" | "RETORNO">("TODOS");
   const [fTecnico, setFTecnico] = useState("TODOS");
   const [fSistema, setFSistema] = useState("TODOS");
   const [fBusca, setFBusca] = useState("");
 
-  // Modal de Criar / Editar Pendência
+  // Modais
+  const [viagemView, setViagemView] = useState<ViagemItem | null>(null);
+  const [viagemForm, setViagemForm] = useState<{
+    mode: "create" | "edit";
+    item?: ViagemItem;
+    defaultDate?: string;
+  } | null>(null);
+
   const [pendModal, setPendModal] = useState<{
     mode: "create" | "edit";
     item?: PendenciaItem;
     defaultDate?: string;
   } | null>(null);
 
-  // Modal de Criar / Editar Visita / Viagem
-  const [visModal, setVisModal] = useState<{
-    mode: "create" | "edit";
-    item?: VisitaItem;
-    defaultDate?: string;
-  } | null>(null);
-
   async function loadAll() {
     setLoading(true);
     try {
-      const [pRes, vRes, cRes] = await Promise.all([
+      const [viagRes, pRes, vRes, cRes] = await Promise.all([
+        fetch("/api/viagens"),
         fetch("/api/pendencias"),
         fetch("/api/visitas"),
         fetch("/api/clientes?situacao=ATIVO"),
       ]);
+      if (viagRes.ok) setViagens((await viagRes.json()).viagens || []);
       if (pRes.ok) setPendencias((await pRes.json()).pendencias || []);
       if (vRes.ok) setVisitas((await vRes.json()).visitas || []);
       if (cRes.ok) setClientes((await cRes.json()).clientes || []);
@@ -136,9 +184,28 @@ export function AgendaCalendarView({
     loadAll();
   }, []);
 
-  // Unifica Pendências + Visitas/Viagens + Retornos Agendados em eventos do calendário
   const allEvents = useMemo<CalendarEvent[]>(() => {
     const evs: CalendarEvent[] = [];
+
+    // 1. Viagens da Equipe (cor única Laranja + ícone CarFront, podendo abranger múltiplos dias)
+    for (const vg of viagens) {
+      const days = getDateRangeYMD(vg.data_saida, vg.data_retorno);
+      for (const dStr of days) {
+        evs.push({
+          uid: `vg-${vg.id}-${dStr}`,
+          kind: "VIAGEM",
+          dateStr: dStr,
+          title: `${vg.cliente_nome} — ${vg.titulo}`,
+          subtitle: vg.equipe.map((m) => m.nome.split(" ")[0]).join(", "),
+          tecnicoIds: vg.equipe.map((m) => m.id),
+          sistemaSigla: vg.sistema_sigla,
+          status: vg.status,
+          rawViagem: vg,
+        });
+      }
+    }
+
+    // 2. Pendências com prazo
     for (const p of pendencias) {
       if (!p.prazo) continue;
       evs.push({
@@ -147,14 +214,15 @@ export function AgendaCalendarView({
         dateStr: String(p.prazo).slice(0, 10),
         title: p.titulo,
         subtitle: [p.cliente_nome || "Interna", p.responsavel_nome].filter(Boolean).join(" • "),
-        tecnicoId: p.responsavel_id,
-        tecnicoNome: p.responsavel_nome,
+        tecnicoIds: p.responsavel_id ? [p.responsavel_id] : [],
         sistemaSigla: p.sistema_sigla,
         status: p.status,
         prioridade: p.prioridade,
         rawPendencia: p,
       });
     }
+
+    // 3. Visitas e Retornos
     for (const v of visitas) {
       if (v.data_atividade) {
         evs.push({
@@ -163,8 +231,7 @@ export function AgendaCalendarView({
           dateStr: String(v.data_atividade).slice(0, 10),
           title: `${v.cliente_nome} (${v.tipo_atividade.replace(/_/g, " ")})`,
           subtitle: `${v.modalidade} • ${v.tecnico_nome || "Sem técnico"}`,
-          tecnicoId: v.tecnico_id,
-          tecnicoNome: v.tecnico_nome,
+          tecnicoIds: v.tecnico_id ? [v.tecnico_id] : [],
           sistemaSigla: v.sistema_sigla,
           rawVisita: v,
         });
@@ -176,21 +243,22 @@ export function AgendaCalendarView({
           dateStr: String(v.proximo_acompanhamento).slice(0, 10),
           title: `Retorno: ${v.cliente_nome}`,
           subtitle: v.tecnico_nome || "Acompanhamento agendado",
-          tecnicoId: v.tecnico_id,
-          tecnicoNome: v.tecnico_nome,
+          tecnicoIds: v.tecnico_id ? [v.tecnico_id] : [],
           sistemaSigla: v.sistema_sigla,
           rawVisita: v,
         });
       }
     }
+
     return evs;
-  }, [pendencias, visitas]);
+  }, [viagens, pendencias, visitas]);
 
   const filteredEvents = useMemo(() => {
     const q = normalizeText(fBusca);
+    const tecNum = fTecnico !== "TODOS" ? Number(fTecnico) : null;
     return allEvents.filter((e) => {
       if (fTipo !== "TODOS" && e.kind !== fTipo) return false;
-      if (fTecnico !== "TODOS" && String(e.tecnicoId || "") !== fTecnico) return false;
+      if (tecNum !== null && !e.tecnicoIds.includes(tecNum)) return false;
       if (fSistema !== "TODOS" && e.sistemaSigla !== fSistema) return false;
       if (q && !normalizeText(`${e.title} ${e.subtitle}`).includes(q)) return false;
       return true;
@@ -216,27 +284,27 @@ export function AgendaCalendarView({
     return map;
   }, [filteredEvents]);
 
-  // Dias do mês atual (grade 6x7 = 42 células)
   const monthGrid = useMemo(() => {
     const year = cursorDate.getFullYear();
     const month = cursorDate.getMonth();
     const firstDay = new Date(year, month, 1);
     const startOffset = firstDay.getDay();
     const startDate = new Date(year, month, 1 - startOffset);
-    const cells: { date: Date; ymd: string; inMonth: boolean }[] = [];
+    const cells: { date: Date; ymd: string; inMonth: boolean; isWeekend: boolean }[] = [];
     for (let i = 0; i < 42; i++) {
       const d = new Date(startDate);
       d.setDate(startDate.getDate() + i);
+      const dow = d.getDay();
       cells.push({
         date: d,
         ymd: toYMD(d),
         inMonth: d.getMonth() === month,
+        isWeekend: dow === 0 || dow === 6,
       });
     }
     return cells;
   }, [cursorDate]);
 
-  // Dias da semana atual (Dom → Sáb)
   const weekGrid = useMemo(() => {
     const start = new Date(cursorDate);
     start.setDate(cursorDate.getDate() - cursorDate.getDay());
@@ -251,11 +319,8 @@ export function AgendaCalendarView({
 
   function navigatePeriod(delta: number) {
     const d = new Date(cursorDate);
-    if (modo === "semanal") {
-      d.setDate(d.getDate() + delta * 7);
-    } else {
-      d.setMonth(d.getMonth() + delta);
-    }
+    if (modo === "semanal") d.setDate(d.getDate() + delta * 7);
+    else d.setMonth(d.getMonth() + delta);
     setCursorDate(d);
   }
 
@@ -268,116 +333,154 @@ export function AgendaCalendarView({
     loadAll();
   }
 
+  const hasFilters =
+    fTipo !== "TODOS" || fTecnico !== "TODOS" || fSistema !== "TODOS" || Boolean(fBusca);
+
   return (
     <div className="space-y-4">
-      {/* Cabeçalho e Ações */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
-            <CalendarIcon className="w-5 h-5 text-[#0284C7]" /> Agenda, Viagens e Pendências
-          </h2>
-          <p className="text-xs text-slate-500">
-            Calendário dinâmico de visitas presenciais, viagens, retornos e prazos de pendências por técnico. Clique em qualquer dia ou evento para incluir/editar.
-          </p>
+      {/* Barra Superior Limpa e Visível */}
+      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+        {/* Esquerda: Navegação de Mês/Semana + Alternador de Modo */}
+        <div className="flex flex-wrap items-center gap-3">
+          {modo !== "kanban" && (
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => navigatePeriod(-1)}
+                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+                title="Período anterior"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <h2 className="text-base font-extrabold text-[#0F294A] min-w-[155px] text-center">
+                {MONTHS_PT[cursorDate.getMonth()]} {cursorDate.getFullYear()}
+              </h2>
+              <button
+                onClick={() => navigatePeriod(1)}
+                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+                title="Próximo período"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => setCursorDate(new Date())}
+                className="ml-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+              >
+                Hoje
+              </button>
+            </div>
+          )}
+
+          <div className="inline-flex bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+            {(
+              [
+                ["mensal", "Mensal", CalendarIcon],
+                ["semanal", "Semanal", Columns],
+                ["kanban", "Kanban", LayoutGrid],
+              ] as const
+            ).map(([k, label, Icon]) => (
+              <button
+                key={k}
+                onClick={() => setModo(k)}
+                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
+                  modo === k
+                    ? "bg-white text-[#0F294A] shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" /> {label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex border border-slate-300 rounded-xl overflow-hidden text-xs font-semibold">
+        {/* Direita: Botões de Ação */}
+        <div className="flex items-center gap-2">
+          {isLeaderOrAdmin && (
             <button
-              onClick={() => setModo("mensal")}
-              className={`px-3 py-1.5 flex items-center gap-1 ${
-                modo === "mensal" ? "bg-[#0F294A] text-white" : "bg-white text-slate-700"
-              }`}
+              onClick={() => setViagemForm({ mode: "create", defaultDate: todayYmd })}
+              className="px-4 py-2 text-xs font-bold bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-xl flex items-center gap-1.5 shadow-sm transition-all"
             >
-              <CalendarIcon className="w-3.5 h-3.5" /> Mensal
+              <CarFront className="w-4 h-4" /> Agendar Viagem
             </button>
-            <button
-              onClick={() => setModo("semanal")}
-              className={`px-3 py-1.5 flex items-center gap-1 ${
-                modo === "semanal" ? "bg-[#0F294A] text-white" : "bg-white text-slate-700"
-              }`}
-            >
-              <Columns className="w-3.5 h-3.5" /> Semanal
-            </button>
-            <button
-              onClick={() => setModo("kanban")}
-              className={`px-3 py-1.5 flex items-center gap-1 ${
-                modo === "kanban" ? "bg-[#0F294A] text-white" : "bg-white text-slate-700"
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" /> Kanban
-            </button>
-          </div>
-
+          )}
           <button
             onClick={() => setPendModal({ mode: "create", defaultDate: todayYmd })}
-            className="px-3 py-2 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-xl flex items-center gap-1.5"
+            className="px-3.5 py-2 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-xl flex items-center gap-1.5 shadow-sm transition-colors"
           >
-            <Plus className="w-3.5 h-3.5" /> Pendência
-          </button>
-          <button
-            onClick={() => setVisModal({ mode: "create", defaultDate: todayYmd })}
-            className="px-3 py-2 text-xs font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl flex items-center gap-1.5"
-          >
-            <Car className="w-3.5 h-3.5" /> Visita / Viagem
+            <Plus className="w-3.5 h-3.5" /> Nova Pendência
           </button>
         </div>
       </div>
 
-      {/* Filtros Dinâmicos + Navegação de Data */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2 flex-1">
-          <div className="relative min-w-[180px] flex-1 max-w-xs">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+      {/* Barra de Filtros Minimalista */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
+        {/* Pills de Categoria (minimalistas com bolinha de cor) */}
+        {modo !== "kanban" ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ["TODOS", "Todos", "bg-slate-400"],
+                ["VIAGEM", "Viagens", "bg-orange-500"],
+                ["PENDENCIA", "Pendências", "bg-sky-500"],
+                ["VISITA", "Visitas", "bg-teal-600"],
+                ["RETORNO", "Retornos", "bg-purple-600"],
+              ] as const
+            ).map(([k, label, dot]) => (
+              <button
+                key={k}
+                onClick={() => setFTipo(k)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-all ${
+                  fTipo === k
+                    ? "bg-[#0F294A] text-white border-[#0F294A] shadow-sm"
+                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full ${dot}`} />
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="text-xs font-semibold text-slate-500">
+            Quadro Kanban de Pendências ({filteredPendencias.length})
+          </span>
+        )}
+
+        {/* Controles compactos à direita */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
             <input
               value={fBusca}
               onChange={(e) => setFBusca(e.target.value)}
-              placeholder="Filtrar por município ou título..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+              placeholder="Buscar..."
+              className="w-40 sm:w-48 pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-full focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
             />
           </div>
-
-          {modo !== "kanban" && (
-            <select
-              value={fTipo}
-              onChange={(e) =>
-                setFTipo(e.target.value as "TODOS" | "PENDENCIA" | "VISITA" | "RETORNO")
-              }
-              className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="TODOS">Tipo: Todos</option>
-              <option value="PENDENCIA">Somente Pendências</option>
-              <option value="VISITA">Somente Visitas / Viagens</option>
-              <option value="RETORNO">Somente Retornos Agendados</option>
-            </select>
-          )}
-
           <select
             value={fTecnico}
             onChange={(e) => setFTecnico(e.target.value)}
-            className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-full text-slate-700"
           >
-            <option value="TODOS">Técnico: Todos</option>
+            <option value="TODOS">Todos técnicos</option>
             {tecnicos.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.nome}
               </option>
             ))}
           </select>
-
           <select
             value={fSistema}
             onChange={(e) => setFSistema(e.target.value)}
-            className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-full text-slate-700"
           >
-            <option value="TODOS">Sistema: Todos</option>
+            <option value="TODOS">Todos sistemas</option>
             <option value="SIS">Saúde (SIS)</option>
             <option value="SIE">Ensino (SIE)</option>
             <option value="SAS">Social (SAS)</option>
             <option value="SBB">Biblioteca (SBB)</option>
           </select>
-
-          {(fTipo !== "TODOS" || fTecnico !== "TODOS" || fSistema !== "TODOS" || fBusca) && (
+          {hasFilters && (
             <button
               onClick={() => {
                 setFTipo("TODOS");
@@ -385,114 +488,93 @@ export function AgendaCalendarView({
                 setFSistema("TODOS");
                 setFBusca("");
               }}
-              className="px-2 py-1.5 text-xs text-slate-500 hover:text-[#0284C7] flex items-center gap-1"
+              className="p-1.5 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-[#0284C7]"
+              title="Limpar filtros"
             >
-              <RotateCcw className="w-3 h-3" /> Limpar
+              <RotateCcw className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
-
-        {modo !== "kanban" && (
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => navigatePeriod(-1)}
-              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="text-xs font-bold text-[#0F294A] min-w-[130px] text-center">
-              {MONTHS_PT[cursorDate.getMonth()]} {cursorDate.getFullYear()}
-            </span>
-            <button
-              onClick={() => navigatePeriod(1)}
-              className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setCursorDate(new Date())}
-              className="px-2.5 py-1 text-xs font-semibold bg-slate-100 hover:bg-slate-200 rounded-lg text-slate-700"
-            >
-              Hoje
-            </button>
-          </div>
-        )}
       </div>
 
-      {/* Legenda rápida */}
-      <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-600 px-1">
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-sky-500" /> Pendência
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-red-500" /> Pendência Vencida / Urgente
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-teal-600" /> Visita / Viagem / Treinamento
-        </span>
-        <span className="flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-purple-600" /> Retorno Agendado
-        </span>
-      </div>
-
+      {/* Conteúdo Principal */}
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
-          Carregando agenda...
+        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
+          Carregando agenda da equipe...
         </div>
       ) : modo === "mensal" ? (
-        /* CALENDÁRIO MENSAL */
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="grid grid-cols-7 bg-[#0F294A] text-white text-[11px] font-bold uppercase text-center">
+        /* CALENDÁRIO MENSAL — Alta Visibilidade */
+        <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-sm">
+          <div className="grid grid-cols-7 bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500 text-center">
             {WEEKDAYS.map((w) => (
-              <div key={w} className="py-2 border-r border-slate-700/60 last:border-r-0">
+              <div key={w} className="py-2.5 border-r border-slate-200/70 last:border-r-0">
                 {w}
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-7 divide-x divide-y divide-slate-200">
+
+          <div className="grid grid-cols-7 divide-x divide-y divide-slate-200/80">
             {monthGrid.map((cell) => {
               const dayEvents = eventsByDate.get(cell.ymd) || [];
               const isToday = cell.ymd === todayYmd;
               return (
                 <div
                   key={cell.ymd}
-                  className={`min-h-[110px] p-1.5 flex flex-col gap-1 transition-colors ${
-                    cell.inMonth ? "bg-white" : "bg-slate-50/70 text-slate-400"
+                  className={`min-h-[128px] p-2 flex flex-col gap-1.5 transition-colors ${
+                    !cell.inMonth
+                      ? "bg-slate-50/80 text-slate-400"
+                      : cell.isWeekend
+                        ? "bg-slate-50/35"
+                        : "bg-white"
                   } ${isToday ? "ring-2 ring-inset ring-[#0284C7] bg-sky-50/30" : ""}`}
                 >
-                  <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center justify-between">
                     <span
-                      className={`text-xs font-bold ${
+                      className={`text-xs font-extrabold ${
                         isToday
-                          ? "bg-[#0284C7] text-white w-5 h-5 rounded-full flex items-center justify-center text-[11px]"
-                          : ""
+                          ? "bg-[#0284C7] text-white w-6 h-6 rounded-full flex items-center justify-center shadow-sm"
+                          : cell.inMonth
+                            ? "text-slate-800"
+                            : "text-slate-400"
                       }`}
                     >
                       {cell.date.getDate()}
                     </span>
-                    <button
-                      onClick={() =>
-                        setVisModal({ mode: "create", defaultDate: cell.ymd })
-                      }
-                      title="Agendar visita/viagem neste dia"
-                      className="opacity-40 hover:opacity-100 p-0.5 rounded hover:bg-slate-100 text-slate-600"
-                    >
-                      <Plus className="w-3 h-3" />
-                    </button>
+
+                    <div className="flex items-center gap-0.5 opacity-30 hover:opacity-100 transition-opacity">
+                      {isLeaderOrAdmin && (
+                        <button
+                          onClick={() =>
+                            setViagemForm({ mode: "create", defaultDate: cell.ymd })
+                          }
+                          title="Agendar viagem neste dia"
+                          className="p-1 rounded hover:bg-orange-100 text-orange-600"
+                        >
+                          <CarFront className="w-3 h-3" />
+                        </button>
+                      )}
+                      <button
+                        onClick={() =>
+                          setPendModal({ mode: "create", defaultDate: cell.ymd })
+                        }
+                        title="Nova pendência neste dia"
+                        className="p-1 rounded hover:bg-sky-100 text-sky-600"
+                      >
+                        <Plus className="w-3 h-3" />
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="space-y-1 overflow-y-auto max-h-[84px]">
+                  <div className="space-y-1 overflow-y-auto max-h-[96px] pr-0.5">
                     {dayEvents.map((ev) => (
                       <EventPill
                         key={ev.uid}
                         ev={ev}
                         todayYmd={todayYmd}
                         onClick={() => {
-                          if (ev.rawPendencia) {
+                          if (ev.rawViagem) setViagemView(ev.rawViagem);
+                          else if (ev.rawPendencia)
                             setPendModal({ mode: "edit", item: ev.rawPendencia });
-                          } else if (ev.rawVisita) {
-                            setVisModal({ mode: "edit", item: ev.rawVisita });
-                          }
                         }}
                       />
                     ))}
@@ -503,15 +585,15 @@ export function AgendaCalendarView({
           </div>
         </div>
       ) : modo === "semanal" ? (
-        /* CALENDÁRIO SEMANAL */
-        <div className="grid grid-cols-1 md:grid-cols-7 gap-2.5">
+        /* CALENDÁRIO SEMANAL — Colunas Amplas */
+        <div className="grid grid-cols-1 md:grid-cols-7 gap-3">
           {weekGrid.map((day) => {
             const dayEvents = eventsByDate.get(day.ymd) || [];
             const isToday = day.ymd === todayYmd;
             return (
               <div
                 key={day.ymd}
-                className={`bg-white rounded-2xl border p-3 min-h-[300px] flex flex-col gap-2 ${
+                className={`bg-white rounded-2xl border p-3 min-h-[360px] flex flex-col gap-2 shadow-sm ${
                   isToday ? "border-[#0284C7] ring-1 ring-[#0284C7]" : "border-slate-200"
                 }`}
               >
@@ -520,22 +602,37 @@ export function AgendaCalendarView({
                     <p className="text-[10px] font-bold uppercase text-slate-400">
                       {WEEKDAYS[day.date.getDay()]}
                     </p>
-                    <p className="text-sm font-bold text-[#0F294A]">
+                    <p className="text-base font-extrabold text-[#0F294A]">
                       {day.date.getDate()}/{String(day.date.getMonth() + 1).padStart(2, "0")}
                     </p>
                   </div>
-                  <button
-                    onClick={() => setPendModal({ mode: "create", defaultDate: day.ymd })}
-                    title="Nova pendência neste dia"
-                    className="p-1 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-700"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex gap-1">
+                    {isLeaderOrAdmin && (
+                      <button
+                        onClick={() =>
+                          setViagemForm({ mode: "create", defaultDate: day.ymd })
+                        }
+                        title="Agendar viagem"
+                        className="p-1.5 rounded-lg bg-orange-50 hover:bg-orange-100 text-orange-600"
+                      >
+                        <CarFront className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      onClick={() =>
+                        setPendModal({ mode: "create", defaultDate: day.ymd })
+                      }
+                      title="Nova pendência"
+                      className="p-1.5 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-700"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5 flex-1">
                   {dayEvents.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 text-center pt-6">Livre</p>
+                    <p className="text-[11px] text-slate-400 text-center pt-8">Sem compromissos</p>
                   ) : (
                     dayEvents.map((ev) => (
                       <EventPill
@@ -544,11 +641,9 @@ export function AgendaCalendarView({
                         todayYmd={todayYmd}
                         expanded
                         onClick={() => {
-                          if (ev.rawPendencia) {
+                          if (ev.rawViagem) setViagemView(ev.rawViagem);
+                          else if (ev.rawPendencia)
                             setPendModal({ mode: "edit", item: ev.rawPendencia });
-                          } else if (ev.rawVisita) {
-                            setVisModal({ mode: "edit", item: ev.rawVisita });
-                          }
                         }}
                       />
                     ))
@@ -559,8 +654,8 @@ export function AgendaCalendarView({
           })}
         </div>
       ) : (
-        /* KANBAN INTERATIVO DE PENDÊNCIAS */
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+        /* KANBAN INTERATIVO */
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5">
           {(
             [
               ["ABERTA", "Abertas", "border-t-sky-500"],
@@ -584,7 +679,7 @@ export function AgendaCalendarView({
             return (
               <div
                 key={colStatus}
-                className={`bg-slate-100/80 rounded-2xl border border-slate-200 border-t-4 ${topBorder} p-3 space-y-2.5 min-h-[340px]`}
+                className={`bg-slate-100/80 rounded-2xl border border-slate-200 border-t-4 ${topBorder} p-3 space-y-2.5 min-h-[360px]`}
               >
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold text-[#0F294A] uppercase">
@@ -593,7 +688,6 @@ export function AgendaCalendarView({
                   <button
                     onClick={() => setPendModal({ mode: "create", defaultDate: todayYmd })}
                     className="p-1 text-slate-500 hover:text-[#0284C7]"
-                    title="Adicionar pendência"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -662,6 +756,142 @@ export function AgendaCalendarView({
         </div>
       )}
 
+      {/* Modal: Visualização Bonita da Viagem (para toda a equipe ler orientações!) */}
+      {viagemView && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden">
+            <div className="bg-gradient-to-r from-orange-500 to-amber-500 text-white px-5 py-4 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
+                  <CarFront className="w-6 h-6" />
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-widest bg-black/20 px-2 py-0.5 rounded-full">
+                    Viagem da Equipe • {viagemView.sistema_sigla}
+                  </span>
+                  <h3 className="text-base font-extrabold mt-1 leading-tight">
+                    {viagemView.titulo}
+                  </h3>
+                  <p className="text-xs text-orange-50 flex items-center gap-1 mt-0.5">
+                    <MapPin className="w-3.5 h-3.5" /> {viagemView.cliente_nome} ({viagemView.cliente_uf})
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setViagemView(null)}
+                className="p-1 hover:bg-white/15 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                  <span className="text-[10px] text-slate-500 block">Saída</span>
+                  <span className="font-bold text-slate-900">
+                    {formatDateBR(viagemView.data_saida)}
+                  </span>
+                  {viagemView.horario_saida && (
+                    <span className="text-[11px] text-orange-600 font-semibold flex items-center gap-1 mt-0.5">
+                      <Clock className="w-3 h-3" /> {viagemView.horario_saida}
+                    </span>
+                  )}
+                </div>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                  <span className="text-[10px] text-slate-500 block">Retorno</span>
+                  <span className="font-bold text-slate-900">
+                    {viagemView.data_retorno ? formatDateBR(viagemView.data_retorno) : "Mesmo dia"}
+                  </span>
+                </div>
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 col-span-2 sm:col-span-1">
+                  <span className="text-[10px] text-slate-500 block">Veículo / Transp.</span>
+                  <span className="font-bold text-slate-900">
+                    {viagemView.veiculo || "A definir"}
+                  </span>
+                </div>
+              </div>
+
+              {/* Equipe Escalada */}
+              <div>
+                <span className="text-[11px] font-bold text-[#0F294A] uppercase flex items-center gap-1.5 mb-2">
+                  <Users className="w-3.5 h-3.5 text-orange-500" /> Equipe Escalada ({viagemView.equipe.length})
+                </span>
+                <div className="flex flex-wrap gap-2">
+                  {viagemView.equipe.map((m) => (
+                    <span
+                      key={m.id}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-orange-50 border border-orange-200 text-orange-950 font-semibold"
+                    >
+                      <span className="w-5 h-5 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center">
+                        {m.nome
+                          .split(" ")
+                          .map((p) => p[0])
+                          .slice(0, 2)
+                          .join("")}
+                      </span>
+                      {m.nome}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Orientações da Coordenação */}
+              <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 space-y-1">
+                <span className="text-[11px] font-bold text-amber-900 uppercase flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5" /> Orientações da Coordenação
+                </span>
+                <p className="text-xs text-slate-800 whitespace-pre-wrap leading-relaxed">
+                  {viagemView.orientacoes || "Nenhuma orientação adicional informada."}
+                </p>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                <span className="text-[11px] text-slate-400">
+                  Agendada por {viagemView.criado_por_nome}
+                </span>
+                <div className="flex gap-2">
+                  {isLeaderOrAdmin && (
+                    <button
+                      onClick={() => {
+                        const target = viagemView;
+                        setViagemView(null);
+                        setViagemForm({ mode: "edit", item: target });
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#163A66] text-white font-semibold flex items-center gap-1.5"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" /> Editar Viagem
+                    </button>
+                  )}
+                  <button
+                    onClick={() => setViagemView(null)}
+                    className="px-3.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-semibold"
+                  >
+                    Fechar
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Exclusivo Líder / Admin: Criar / Editar Viagem da Equipe */}
+      {viagemForm && isLeaderOrAdmin && (
+        <ViagemFormModal
+          mode={viagemForm.mode}
+          item={viagemForm.item}
+          defaultDate={viagemForm.defaultDate}
+          clientes={clientes}
+          tecnicos={tecnicos}
+          onClose={() => setViagemForm(null)}
+          onSaved={() => {
+            setViagemForm(null);
+            loadAll();
+          }}
+        />
+      )}
+
       {/* Modal Criar / Editar Pendência */}
       {pendModal && (
         <PendenciaModal
@@ -674,22 +904,6 @@ export function AgendaCalendarView({
           onClose={() => setPendModal(null)}
           onSaved={() => {
             setPendModal(null);
-            loadAll();
-          }}
-        />
-      )}
-
-      {/* Modal Criar / Editar Visita / Viagem */}
-      {visModal && (
-        <VisitaModal
-          mode={visModal.mode}
-          item={visModal.item}
-          defaultDate={visModal.defaultDate}
-          clientes={clientes}
-          tecnicos={tecnicos}
-          onClose={() => setVisModal(null)}
-          onSaved={() => {
-            setVisModal(null);
             loadAll();
           }}
         />
@@ -709,38 +923,372 @@ function EventPill({
   expanded?: boolean;
   onClick: () => void;
 }) {
+  if (ev.kind === "VIAGEM") {
+    return (
+      <button
+        onClick={onClick}
+        title={`VIAGEM: ${ev.title} | Equipe: ${ev.subtitle}`}
+        className="w-full text-left px-2 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-sm text-[11px] leading-tight transition-all"
+      >
+        <div className="font-bold truncate flex items-center gap-1">
+          <CarFront className="w-3 h-3 shrink-0" />
+          <span className="truncate">{ev.title}</span>
+        </div>
+        <div className="text-[9.5px] text-orange-50 truncate mt-0.5 font-medium">
+          Equipe: {ev.subtitle}
+        </div>
+      </button>
+    );
+  }
+
   const isOverdue =
     ev.kind === "PENDENCIA" &&
     ev.status !== "CONCLUIDA" &&
     ev.dateStr < todayYmd;
   const isDone = ev.kind === "PENDENCIA" && ev.status === "CONCLUIDA";
 
-  let colorCls = "bg-sky-100 text-sky-900 border-sky-200 hover:bg-sky-200/70";
+  let colorCls = "bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100";
   if (ev.kind === "VISITA") {
-    colorCls = "bg-teal-100 text-teal-900 border-teal-200 hover:bg-teal-200/70";
+    colorCls = "bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100";
   } else if (ev.kind === "RETORNO") {
-    colorCls = "bg-purple-100 text-purple-900 border-purple-200 hover:bg-purple-200/70";
+    colorCls = "bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100";
   } else if (isDone) {
     colorCls = "bg-emerald-50 text-emerald-800 border-emerald-200 line-through opacity-75";
   } else if (isOverdue || ev.prioridade === "URGENTE") {
-    colorCls = "bg-red-100 text-red-900 border-red-300 hover:bg-red-200/70";
+    colorCls = "bg-red-50 text-red-900 border-red-300 hover:bg-red-100";
   }
 
   return (
     <button
       onClick={onClick}
       title={`${ev.title} — ${ev.subtitle}`}
-      className={`w-full text-left px-1.5 py-1 rounded border text-[10.5px] leading-tight transition-colors ${colorCls}`}
+      className={`w-full text-left px-2 py-1 rounded-lg border text-[10.5px] leading-tight transition-colors ${colorCls}`}
     >
       <div className="font-bold truncate flex items-center gap-1">
-        {ev.kind === "VISITA" && <Car className="w-2.5 h-2.5 shrink-0" />}
         {ev.kind === "PENDENCIA" && <ClipboardList className="w-2.5 h-2.5 shrink-0" />}
+        {ev.kind === "VISITA" && <Briefcase className="w-2.5 h-2.5 shrink-0" />}
         <span className="truncate">{ev.title}</span>
       </div>
       {expanded && (
         <div className="text-[10px] opacity-80 truncate mt-0.5">{ev.subtitle}</div>
       )}
     </button>
+  );
+}
+
+function ViagemFormModal({
+  mode,
+  item,
+  defaultDate,
+  clientes,
+  tecnicos,
+  onClose,
+  onSaved,
+}: {
+  mode: "create" | "edit";
+  item?: ViagemItem;
+  defaultDate?: string;
+  clientes: ClienteRow[];
+  tecnicos: TecnicoItem[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [clienteId, setClienteId] = useState(
+    item?.cliente_id ? String(item.cliente_id) : clientes[0] ? String(clientes[0].id) : ""
+  );
+  const [titulo, setTitulo] = useState(item?.titulo || "");
+  const [objetivo, setObjetivo] = useState(item?.objetivo || "IMPLANTACAO");
+  const [dataSaida, setDataSaida] = useState(
+    item?.data_saida ? String(item.data_saida).slice(0, 10) : defaultDate || toYMD(new Date())
+  );
+  const [dataRetorno, setDataRetorno] = useState(
+    item?.data_retorno ? String(item.data_retorno).slice(0, 10) : ""
+  );
+  const [horarioSaida, setHorarioSaida] = useState(item?.horario_saida || "07:30");
+  const [veiculo, setVeiculo] = useState(item?.veiculo || "");
+  const [selectedTeamIds, setSelectedTeamIds] = useState<number[]>(
+    item?.equipe?.map((m) => m.id) || []
+  );
+  const [orientacoes, setOrientacoes] = useState(item?.orientacoes || "");
+  const [status, setStatus] = useState<ViagemItem["status"]>(item?.status || "AGENDADA");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  function toggleMember(id: number) {
+    setSelectedTeamIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!clienteId) {
+      setError("Selecione o cliente/município de destino.");
+      return;
+    }
+    if (selectedTeamIds.length === 0) {
+      setError("Selecione pelo menos 1 técnico que vai nessa viagem.");
+      return;
+    }
+    const equipe = tecnicos
+      .filter((t) => selectedTeamIds.includes(t.id))
+      .map((t) => ({ id: t.id, nome: t.nome }));
+
+    setSaving(true);
+    try {
+      const res = await fetch("/api/viagens", {
+        method: mode === "edit" ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: item?.id,
+          cliente_id: Number(clienteId),
+          titulo: titulo.trim() || `Viagem — ${objetivo.replace(/_/g, " ")}`,
+          objetivo,
+          data_saida: dataSaida,
+          data_retorno: dataRetorno || null,
+          horario_saida: horarioSaida || null,
+          veiculo: veiculo || null,
+          equipe,
+          orientacoes: orientacoes || null,
+          status,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setError(d.error || "Erro ao salvar viagem.");
+        return;
+      }
+      onSaved();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!item || !confirm("Excluir esta viagem da agenda?")) return;
+    await fetch(`/api/viagens?id=${item.id}`, { method: "DELETE" });
+    onSaved();
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4 overflow-y-auto">
+      <form
+        onSubmit={handleSubmit}
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden"
+      >
+        <div className="bg-gradient-to-r from-orange-500 to-amber-500 text-white px-5 py-4 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <CarFront className="w-5 h-5" />
+            <div>
+              <h3 className="text-sm font-extrabold">
+                {mode === "edit" ? "Editar Viagem da Equipe" : "Agendar Nova Viagem da Equipe"}
+              </h3>
+              <p className="text-[11px] text-orange-50">
+                Exclusivo da coordenação • Destaque exclusivo em laranja no calendário
+              </p>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 hover:bg-white/15 rounded-lg">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto space-y-4 text-xs">
+          {error && (
+            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700">
+              {error}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block font-semibold text-slate-700 mb-1">
+                Município / Cliente de Destino *
+              </label>
+              <select
+                required
+                value={clienteId}
+                onChange={(e) => setClienteId(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
+              >
+                <option value="">-- Selecione o cliente --</option>
+                {clientes.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.entidade_nome} ({c.uf}) — {c.sistema_nome} ({c.sistema_sigla})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Título da Viagem *
+              </label>
+              <input
+                required
+                value={titulo}
+                onChange={(e) => setTitulo(e.target.value)}
+                placeholder="Ex.: Treinamento e-SUS e Farmácia"
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+              />
+            </div>
+
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">
+                Objetivo
+              </label>
+              <select
+                value={objetivo}
+                onChange={(e) => setObjetivo(e.target.value)}
+                className="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white"
+              >
+                <option value="IMPLANTACAO">Implantação</option>
+                <option value="TREINAMENTO_PRESENCIAL">Treinamento Presencial</option>
+                <option value="SUPORTE_IN_LOCO">Suporte In Loco</option>
+                <option value="ATUALIZACAO_SERVIDOR">Atualização de Servidor</option>
+                <option value="REUNIAO_PREFEITURA">Reunião na Prefeitura</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Datas, Horário e Veículo */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Data de Saída *
+              </label>
+              <input
+                type="date"
+                required
+                value={dataSaida}
+                onChange={(e) => setDataSaida(e.target.value)}
+                className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Data de Retorno
+              </label>
+              <input
+                type="date"
+                value={dataRetorno}
+                onChange={(e) => setDataRetorno(e.target.value)}
+                className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Horário Saída
+              </label>
+              <input
+                type="time"
+                value={horarioSaida}
+                onChange={(e) => setHorarioSaida(e.target.value)}
+                className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                Veículo / Transp.
+              </label>
+              <input
+                value={veiculo}
+                onChange={(e) => setVeiculo(e.target.value)}
+                placeholder="Ex.: Carro empresa"
+                className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+              />
+            </div>
+          </div>
+
+          {/* Seleção Visual de Membros da Equipe */}
+          <div className="bg-orange-50/50 border border-orange-200/80 rounded-xl p-3.5 space-y-2">
+            <label className="block text-[11px] font-bold text-orange-950 uppercase">
+              Selecione os Membros da Equipe que vão na viagem *
+            </label>
+            <div className="flex flex-wrap gap-2">
+              {tecnicos.map((t) => {
+                const selected = selectedTeamIds.includes(t.id);
+                return (
+                  <button
+                    type="button"
+                    key={t.id}
+                    onClick={() => toggleMember(t.id)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-all ${
+                      selected
+                        ? "bg-orange-500 text-white border-orange-600 shadow-sm"
+                        : "bg-white text-slate-700 border-slate-200 hover:border-orange-300"
+                    }`}
+                  >
+                    {selected && <Check className="w-3.5 h-3.5" />}
+                    {t.nome}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Orientações */}
+          <div>
+            <label className="block font-semibold text-slate-700 mb-1">
+              Orientações para a Equipe
+            </label>
+            <textarea
+              rows={3}
+              value={orientacoes}
+              onChange={(e) => setOrientacoes(e.target.value)}
+              placeholder="Ex.: Procurar o secretário João na Secretaria de Saúde, levar notebook com base atualizada, validar integração RNDS e coletar assinatura do termo..."
+              className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+            />
+          </div>
+
+          {mode === "edit" && (
+            <div>
+              <label className="block font-semibold text-slate-700 mb-1">Status</label>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value as ViagemItem["status"])}
+                className="px-3 py-2 border border-slate-300 rounded-xl bg-white"
+              >
+                <option value="AGENDADA">Agendada</option>
+                <option value="EM_ANDAMENTO">Em Andamento</option>
+                <option value="CONCLUIDA">Concluída</option>
+              </select>
+            </div>
+          )}
+
+          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+            {mode === "edit" ? (
+              <button
+                type="button"
+                onClick={handleDelete}
+                className="px-3 py-2 text-red-600 hover:bg-red-50 rounded-xl font-semibold flex items-center gap-1"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Excluir Viagem
+              </button>
+            ) : (
+              <span />
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 bg-slate-100 rounded-xl font-semibold text-slate-700"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2 bg-orange-500 hover:bg-orange-600 disabled:opacity-60 text-white rounded-xl font-bold shadow-sm"
+              >
+                {saving ? "Salvando..." : mode === "edit" ? "Salvar Alterações" : "Confirmar Viagem"}
+              </button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
   );
 }
 
@@ -831,13 +1379,13 @@ function PendenciaModal({
             value={titulo}
             onChange={(e) => setTitulo(e.target.value)}
             placeholder="Título da pendência *"
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+            className="w-full px-3 py-2 border border-slate-300 rounded-xl"
           />
           <div className="grid grid-cols-2 gap-2.5">
             <select
               value={clienteId}
               onChange={(e) => setClienteId(e.target.value)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
+              className="px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
             >
               <option value="">Cliente (opcional)</option>
               {clientes.map((c) => (
@@ -849,7 +1397,7 @@ function PendenciaModal({
             <select
               value={sistemaId}
               onChange={(e) => setSistemaId(e.target.value)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
+              className="px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
             >
               <option value="">Sistema</option>
               {sistemas.map((s) => (
@@ -861,7 +1409,7 @@ function PendenciaModal({
             <select
               value={responsavelId}
               onChange={(e) => setResponsavelId(e.target.value)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
+              className="px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
             >
               <option value="">Técnico Responsável</option>
               {tecnicos.map((t) => (
@@ -874,12 +1422,12 @@ function PendenciaModal({
               type="date"
               value={prazo}
               onChange={(e) => setPrazo(e.target.value)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg"
+              className="px-2.5 py-2 border border-slate-300 rounded-xl"
             />
             <select
               value={prioridade}
               onChange={(e) => setPrioridade(e.target.value)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
+              className="px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
             >
               <option value="BAIXA">Baixa</option>
               <option value="NORMAL">Normal</option>
@@ -889,7 +1437,7 @@ function PendenciaModal({
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
+              className="px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
             >
               <option value="ABERTA">Aberta</option>
               <option value="EM_ANDAMENTO">Em Andamento</option>
@@ -902,21 +1450,21 @@ function PendenciaModal({
             value={chamado}
             onChange={(e) => setChamado(e.target.value)}
             placeholder="Nº Chamado Gestor Fiorilli (opcional)"
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+            className="w-full px-3 py-2 border border-slate-300 rounded-xl"
           />
           <textarea
             rows={3}
             value={descricao}
             onChange={(e) => setDescricao(e.target.value)}
             placeholder="Descrição detalhada..."
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+            className="w-full px-3 py-2 border border-slate-300 rounded-xl"
           />
           <div className="flex items-center justify-between pt-2 border-t border-slate-100">
             {mode === "edit" ? (
               <button
                 type="button"
                 onClick={handleDelete}
-                className="px-3 py-1.5 text-red-600 hover:bg-red-50 rounded-lg flex items-center gap-1 font-semibold"
+                className="px-3 py-1.5 text-red-600 hover:bg-red-50 rounded-xl flex items-center gap-1 font-semibold"
               >
                 <Trash2 className="w-3.5 h-3.5" /> Excluir
               </button>
@@ -927,227 +1475,16 @@ function PendenciaModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3.5 py-1.5 bg-slate-100 rounded-lg font-semibold"
+                className="px-3.5 py-1.5 bg-slate-100 rounded-xl font-semibold"
               >
                 Cancelar
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="px-4 py-1.5 bg-[#0284C7] text-white rounded-lg font-semibold"
+                className="px-4 py-1.5 bg-[#0284C7] text-white rounded-xl font-semibold"
               >
                 {saving ? "Salvando..." : "Salvar"}
-              </button>
-            </div>
-          </div>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-function VisitaModal({
-  mode,
-  item,
-  defaultDate,
-  clientes,
-  tecnicos,
-  onClose,
-  onSaved,
-}: {
-  mode: "create" | "edit";
-  item?: VisitaItem;
-  defaultDate?: string;
-  clientes: ClienteRow[];
-  tecnicos: TecnicoItem[];
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [clienteId, setClienteId] = useState(
-    item?.cliente_id ? String(item.cliente_id) : clientes[0] ? String(clientes[0].id) : ""
-  );
-  const [tecnicoId, setTecnicoId] = useState(
-    item?.tecnico_id ? String(item.tecnico_id) : ""
-  );
-  const [tipo, setTipo] = useState(item?.tipo_atividade || "VISITA_TECNICA");
-  const [modalidade, setModalidade] = useState(item?.modalidade || "PRESENCIAL");
-  const [dataAtiv, setDataAtiv] = useState(
-    item?.data_atividade ? String(item.data_atividade).slice(0, 10) : defaultDate || toYMD(new Date())
-  );
-  const [retorno, setRetorno] = useState(
-    item?.proximo_acompanhamento ? String(item.proximo_acompanhamento).slice(0, 10) : ""
-  );
-  const [modulosEnv, setModulosEnv] = useState(item?.modulos_envolvidos || "");
-  const [descricao, setDescricao] = useState(item?.descricao || "");
-  const [saving, setSaving] = useState(false);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!clienteId) return;
-    setSaving(true);
-    try {
-      const payload = {
-        id: item?.id,
-        cliente_id: Number(clienteId),
-        tecnico_id: tecnicoId ? Number(tecnicoId) : null,
-        tipo_atividade: tipo,
-        modalidade,
-        data_atividade: dataAtiv,
-        modulos_envolvidos: modulosEnv || null,
-        descricao,
-        necessita_retorno: Boolean(retorno),
-        proximo_acompanhamento: retorno || null,
-      };
-      const res = await fetch("/api/visitas", {
-        method: mode === "edit" ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) onSaved();
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!item || !confirm("Excluir esta visita/viagem da agenda?")) return;
-    await fetch(`/api/visitas?id=${item.id}`, { method: "DELETE" });
-    onSaved();
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
-      <form
-        onSubmit={handleSubmit}
-        className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden"
-      >
-        <div className="bg-teal-700 text-white px-5 py-3.5 flex items-center justify-between">
-          <h3 className="text-sm font-bold flex items-center gap-2">
-            <Car className="w-4 h-4" />
-            {mode === "edit" ? "Editar Visita / Viagem" : "Agendar Visita / Viagem / Treinamento"}
-          </h3>
-          <button type="button" onClick={onClose}>
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-        <div className="p-5 space-y-3 text-xs">
-          <select
-            required
-            value={clienteId}
-            onChange={(e) => setClienteId(e.target.value)}
-            className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
-          >
-            <option value="">Selecione o município / cliente *</option>
-            {clientes.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.entidade_nome} ({c.sistema_sigla})
-              </option>
-            ))}
-          </select>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <select
-              value={tecnicoId}
-              onChange={(e) => setTecnicoId(e.target.value)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="">Técnico</option>
-              {tecnicos.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.nome}
-                </option>
-              ))}
-            </select>
-            <select
-              value={tipo}
-              onChange={(e) => setTipo(e.target.value)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="VISITA_TECNICA">Visita Técnica / Viagem</option>
-              <option value="TREINAMENTO">Treinamento</option>
-              <option value="IMPLANTACAO">Implantação</option>
-              <option value="ACOMPANHAMENTO">Acompanhamento</option>
-              <option value="SUPORTE_LOCAL">Suporte Local</option>
-              <option value="REUNIAO">Reunião</option>
-            </select>
-            <div>
-              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                Data da Visita / Viagem *
-              </label>
-              <input
-                type="date"
-                required
-                value={dataAtiv}
-                onChange={(e) => setDataAtiv(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-slate-500 mb-0.5">
-                Retorno Agendado (gera alerta)
-              </label>
-              <input
-                type="date"
-                value={retorno}
-                onChange={(e) => setRetorno(e.target.value)}
-                className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <select
-              value={modalidade}
-              onChange={(e) => setModalidade(e.target.value)}
-              className="px-2.5 py-2 border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="PRESENCIAL">Presencial (Viagem)</option>
-              <option value="REMOTO">Remoto</option>
-              <option value="HIBRIDO">Híbrido</option>
-            </select>
-            <input
-              value={modulosEnv}
-              onChange={(e) => setModulosEnv(e.target.value)}
-              placeholder="Módulos envolvidos"
-              className="px-2.5 py-2 border border-slate-300 rounded-lg"
-            />
-          </div>
-
-          <textarea
-            required
-            rows={3}
-            value={descricao}
-            onChange={(e) => setDescricao(e.target.value)}
-            placeholder="Descrição do roteiro / atividades *"
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-          />
-
-          <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-            {mode === "edit" ? (
-              <button
-                type="button"
-                onClick={handleDelete}
-                className="px-3 py-1.5 text-red-600 hover:bg-red-50 rounded-lg flex items-center gap-1 font-semibold"
-              >
-                <Trash2 className="w-3.5 h-3.5" /> Excluir
-              </button>
-            ) : (
-              <span />
-            )}
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-3.5 py-1.5 bg-slate-100 rounded-lg font-semibold"
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-4 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-lg font-semibold"
-              >
-                {saving ? "Salvando..." : "Salvar na Agenda"}
               </button>
             </div>
           </div>
