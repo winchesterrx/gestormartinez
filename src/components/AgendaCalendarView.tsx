@@ -22,6 +22,7 @@ import {
   Edit3,
   Check,
   Briefcase,
+  SlidersHorizontal,
 } from "lucide-react";
 import type { ClienteRow, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR, normalizeText } from "@/lib/utils";
@@ -142,7 +143,8 @@ export function AgendaCalendarView({
   const [modo, setModo] = useState<"mensal" | "semanal" | "kanban">("mensal");
   const [cursorDate, setCursorDate] = useState<Date>(() => new Date());
 
-  // Filtros minimalistas
+  // Filtros minimalistas (popover recolhível para ocupar mínimo de tela)
+  const [showFilters, setShowFilters] = useState(false);
   const [fTipo, setFTipo] = useState<"TODOS" | "VIAGEM" | "PENDENCIA" | "VISITA" | "RETORNO">("TODOS");
   const [fTecnico, setFTecnico] = useState("TODOS");
   const [fSistema, setFSistema] = useState("TODOS");
@@ -337,40 +339,42 @@ export function AgendaCalendarView({
     fTipo !== "TODOS" || fTecnico !== "TODOS" || fSistema !== "TODOS" || Boolean(fBusca);
 
   return (
-    <div className="space-y-4">
-      {/* Barra Superior Limpa e Visível */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        {/* Esquerda: Navegação de Mês/Semana + Alternador de Modo */}
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="space-y-2.5">
+      {/* Barra Única Ultra-Compacta e Moderna (ocupa ~44px!) */}
+      <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        {/* Esquerda: Mês + Modo */}
+        <div className="flex flex-wrap items-center gap-2">
           {modo !== "kanban" && (
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <button
                 onClick={() => navigatePeriod(-1)}
-                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+                className="p-1 rounded-md hover:bg-slate-100 text-slate-600"
                 title="Período anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <h2 className="text-base font-extrabold text-[#0F294A] min-w-[155px] text-center">
+              <h2 className="text-sm font-extrabold text-[#0F294A] min-w-[132px] text-center">
                 {MONTHS_PT[cursorDate.getMonth()]} {cursorDate.getFullYear()}
               </h2>
               <button
                 onClick={() => navigatePeriod(1)}
-                className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700"
+                className="p-1 rounded-md hover:bg-slate-100 text-slate-600"
                 title="Próximo período"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
               <button
                 onClick={() => setCursorDate(new Date())}
-                className="ml-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700"
+                className="px-2 py-1 text-[11px] font-semibold rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700"
               >
                 Hoje
               </button>
             </div>
           )}
 
-          <div className="inline-flex bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+          <div className="h-5 w-px bg-slate-200 hidden sm:block" />
+
+          <div className="inline-flex bg-slate-100 p-0.5 rounded-lg text-[11px] font-semibold">
             {(
               [
                 ["mensal", "Mensal", CalendarIcon],
@@ -381,119 +385,145 @@ export function AgendaCalendarView({
               <button
                 key={k}
                 onClick={() => setModo(k)}
-                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
+                className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
                   modo === k
                     ? "bg-white text-[#0F294A] shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" /> {label}
+                <Icon className="w-3 h-3" /> {label}
               </button>
             ))}
           </div>
+
+          {modo !== "kanban" && (
+            <div className="hidden xl:flex items-center gap-1 pl-1">
+              {(
+                [
+                  ["TODOS", "Todos", "bg-slate-400"],
+                  ["VIAGEM", "Viagens", "bg-orange-500"],
+                  ["PENDENCIA", "Pendências", "bg-sky-500"],
+                  ["VISITA", "Visitas", "bg-teal-600"],
+                  ["RETORNO", "Retornos", "bg-purple-600"],
+                ] as const
+              ).map(([k, label, dot]) => (
+                <button
+                  key={k}
+                  onClick={() => setFTipo(k)}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors ${
+                    fTipo === k
+                      ? "bg-[#0F294A] text-white"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${dot}`} />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Direita: Botões de Ação */}
-        <div className="flex items-center gap-2">
+        {/* Direita: Botão Filtros (popover) + Ações */}
+        <div className="flex items-center gap-1.5 relative">
+          <button
+            onClick={() => setShowFilters((v) => !v)}
+            className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border flex items-center gap-1.5 transition-colors ${
+              hasFilters || showFilters
+                ? "bg-sky-50 border-sky-300 text-[#0284C7]"
+                : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Filtros
+            {hasFilters && <span className="w-1.5 h-1.5 rounded-full bg-[#0284C7]" />}
+          </button>
+
+          {showFilters && (
+            <div className="absolute right-0 top-10 z-40 w-72 bg-white border border-slate-200 rounded-xl shadow-xl p-3 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#0F294A] text-[11px] uppercase">Filtros da Agenda</span>
+                <button onClick={() => setShowFilters(false)} className="text-slate-400 hover:text-slate-700">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                <input
+                  value={fBusca}
+                  onChange={(e) => setFBusca(e.target.value)}
+                  placeholder="Buscar município ou título..."
+                  className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-slate-200 rounded-lg"
+                />
+              </div>
+              {modo !== "kanban" && (
+                <select
+                  value={fTipo}
+                  onChange={(e) =>
+                    setFTipo(e.target.value as "TODOS" | "VIAGEM" | "PENDENCIA" | "VISITA" | "RETORNO")
+                  }
+                  className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                >
+                  <option value="TODOS">Tipo: Todos</option>
+                  <option value="VIAGEM">Viagens da Equipe</option>
+                  <option value="PENDENCIA">Pendências</option>
+                  <option value="VISITA">Visitas</option>
+                  <option value="RETORNO">Retornos Agendados</option>
+                </select>
+              )}
+              <select
+                value={fTecnico}
+                onChange={(e) => setFTecnico(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+              >
+                <option value="TODOS">Técnico: Todos</option>
+                {tecnicos.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nome}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={fSistema}
+                onChange={(e) => setFSistema(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+              >
+                <option value="TODOS">Sistema: Todos</option>
+                <option value="SIS">Saúde (SIS)</option>
+                <option value="SIE">Ensino (SIE)</option>
+                <option value="SAS">Social (SAS)</option>
+                <option value="SBB">Biblioteca (SBB)</option>
+              </select>
+              {hasFilters && (
+                <button
+                  onClick={() => {
+                    setFTipo("TODOS");
+                    setFTecnico("TODOS");
+                    setFSistema("TODOS");
+                    setFBusca("");
+                  }}
+                  className="w-full py-1.5 text-[11px] font-semibold text-[#0284C7] hover:bg-sky-50 rounded-lg flex items-center justify-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" /> Limpar filtros
+                </button>
+              )}
+            </div>
+          )}
+
           {isLeaderOrAdmin && (
             <button
               onClick={() => setViagemForm({ mode: "create", defaultDate: todayYmd })}
-              className="px-4 py-2 text-xs font-bold bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-xl flex items-center gap-1.5 shadow-sm transition-all"
+              className="px-3 py-1.5 text-[11px] font-bold bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-lg flex items-center gap-1 shadow-sm"
             >
-              <CarFront className="w-4 h-4" /> Agendar Viagem
+              <CarFront className="w-3.5 h-3.5" /> Viagem
             </button>
           )}
           <button
             onClick={() => setPendModal({ mode: "create", defaultDate: todayYmd })}
-            className="px-3.5 py-2 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-xl flex items-center gap-1.5 shadow-sm transition-colors"
+            className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-lg flex items-center gap-1"
           >
-            <Plus className="w-3.5 h-3.5" /> Nova Pendência
+            <Plus className="w-3.5 h-3.5" /> Pendência
           </button>
-        </div>
-      </div>
-
-      {/* Barra de Filtros Minimalista */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 px-1">
-        {/* Pills de Categoria (minimalistas com bolinha de cor) */}
-        {modo !== "kanban" ? (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                ["TODOS", "Todos", "bg-slate-400"],
-                ["VIAGEM", "Viagens", "bg-orange-500"],
-                ["PENDENCIA", "Pendências", "bg-sky-500"],
-                ["VISITA", "Visitas", "bg-teal-600"],
-                ["RETORNO", "Retornos", "bg-purple-600"],
-              ] as const
-            ).map(([k, label, dot]) => (
-              <button
-                key={k}
-                onClick={() => setFTipo(k)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 border transition-all ${
-                  fTipo === k
-                    ? "bg-[#0F294A] text-white border-[#0F294A] shadow-sm"
-                    : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
-                }`}
-              >
-                <span className={`w-2 h-2 rounded-full ${dot}`} />
-                {label}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <span className="text-xs font-semibold text-slate-500">
-            Quadro Kanban de Pendências ({filteredPendencias.length})
-          </span>
-        )}
-
-        {/* Controles compactos à direita */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
-            <input
-              value={fBusca}
-              onChange={(e) => setFBusca(e.target.value)}
-              placeholder="Buscar..."
-              className="w-40 sm:w-48 pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-full focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
-            />
-          </div>
-          <select
-            value={fTecnico}
-            onChange={(e) => setFTecnico(e.target.value)}
-            className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-full text-slate-700"
-          >
-            <option value="TODOS">Todos técnicos</option>
-            {tecnicos.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.nome}
-              </option>
-            ))}
-          </select>
-          <select
-            value={fSistema}
-            onChange={(e) => setFSistema(e.target.value)}
-            className="px-3 py-1.5 text-xs bg-white border border-slate-200 rounded-full text-slate-700"
-          >
-            <option value="TODOS">Todos sistemas</option>
-            <option value="SIS">Saúde (SIS)</option>
-            <option value="SIE">Ensino (SIE)</option>
-            <option value="SAS">Social (SAS)</option>
-            <option value="SBB">Biblioteca (SBB)</option>
-          </select>
-          {hasFilters && (
-            <button
-              onClick={() => {
-                setFTipo("TODOS");
-                setFTecnico("TODOS");
-                setFSistema("TODOS");
-                setFBusca("");
-              }}
-              className="p-1.5 rounded-full bg-white border border-slate-200 text-slate-500 hover:text-[#0284C7]"
-              title="Limpar filtros"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-          )}
         </div>
       </div>
 
