@@ -365,7 +365,9 @@ export const SCHEMA_STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS avisos (
     id INT AUTO_INCREMENT PRIMARY KEY,
     titulo VARCHAR(180) NOT NULL,
+    categoria ENUM('AVISO','ORIENTACAO') NOT NULL DEFAULT 'AVISO',
     conteudo TEXT NULL,
+    passos_json LONGTEXT NULL,
     imagem_url LONGTEXT NULL,
     tipo ENUM('INFO','ALERTA','URGENTE','SUCESSO') NOT NULL DEFAULT 'INFO',
     fixado TINYINT(1) NOT NULL DEFAULT 0,
@@ -636,6 +638,22 @@ export async function runMigrations(externalConn?: mysql.Connection) {
       const exists = Number((colRows as { cnt: number }[])[0]?.cnt || 0) > 0;
       if (!exists) {
         await conn.execute(`ALTER TABLE pendencias ADD COLUMN ${col} ${def}`);
+      }
+    }
+
+    const avisoCols: [string, string][] = [
+      ["categoria", "ENUM('AVISO','ORIENTACAO') NOT NULL DEFAULT 'AVISO'"],
+      ["passos_json", "LONGTEXT NULL"],
+    ];
+    for (const [col, def] of avisoCols) {
+      const [colRows] = await conn.execute(
+        `SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'avisos' AND COLUMN_NAME = ?`,
+        [col]
+      );
+      const exists = Number((colRows as { cnt: number }[])[0]?.cnt || 0) > 0;
+      if (!exists) {
+        await conn.execute(`ALTER TABLE avisos ADD COLUMN ${col} ${def}`);
       }
     }
 

@@ -134,7 +134,9 @@ export interface AtalhoItem {
 export interface AvisoItem {
   id: number;
   titulo: string;
+  categoria?: "AVISO" | "ORIENTACAO";
   conteudo: string | null;
+  passos?: string[];
   imagem_url: string | null;
   tipo: "INFO" | "ALERTA" | "URGENTE" | "SUCESSO";
   fixado: number;

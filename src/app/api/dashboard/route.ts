@@ -64,13 +64,41 @@ export async function GET() {
       "SELECT valor FROM configuracoes WHERE chave = 'mensagem_rotina_diaria'"
     );
 
-    const avisos = await query(`
-      SELECT id, titulo, conteudo, imagem_url, tipo, fixado, autor_nome, criado_em
+    const avisosRaw = await query<{
+      id: number;
+      titulo: string;
+      categoria: "AVISO" | "ORIENTACAO";
+      conteudo: string | null;
+      passos_json: string | null;
+      imagem_url: string | null;
+      tipo: string;
+      fixado: number;
+      autor_nome: string;
+      criado_em: string;
+    }>(`
+      SELECT id, titulo, categoria, conteudo, passos_json, imagem_url, tipo, fixado, autor_nome, criado_em
       FROM avisos
       WHERE ativo = 1
       ORDER BY fixado DESC, criado_em DESC
-      LIMIT 12
+      LIMIT 24
     `);
+
+    const avisos = avisosRaw.map((a) => {
+      let passos: string[] = [];
+      if (a.passos_json) {
+        try {
+          const p = JSON.parse(a.passos_json);
+          if (Array.isArray(p)) passos = p.map((s) => String(s)).filter(Boolean);
+        } catch {
+          passos = [];
+        }
+      }
+      return {
+        ...a,
+        categoria: a.categoria || "AVISO",
+        passos,
+      };
+    });
 
     return NextResponse.json({
       kpi: kpi || {},
