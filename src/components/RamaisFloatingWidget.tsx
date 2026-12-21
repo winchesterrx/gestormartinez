@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { UserSession } from "@/types";
 import { normalizeText } from "@/lib/utils";
+import { cachedFetch, getCached, invalidateCache } from "@/lib/clientCache";
 
 interface RamalItem {
   id: number;
@@ -78,7 +79,9 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
   const isAdmin = user.perfil === "ADMIN" || Boolean(user.permissoes.gerenciar_usuarios);
 
   const [open, setOpen] = useState(false);
-  const [ramais, setRamais] = useState<RamalItem[]>([]);
+  const [ramais, setRamais] = useState<RamalItem[]>(
+    () => getCached<{ ramais?: RamalItem[] }>("/api/ramais")?.ramais || []
+  );
   const [loading, setLoading] = useState(false);
   const [busca, setBusca] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -95,18 +98,18 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function loadRamais() {
-    setLoading(true);
+  async function loadRamais(force = false) {
+    if (!force && !getCached("/api/ramais")) setLoading(true);
     try {
-      const res = await fetch("/api/ramais");
-      if (res.ok) setRamais((await res.json()).ramais || []);
+      const d = await cachedFetch<{ ramais?: RamalItem[] }>("/api/ramais", { force });
+      if (d?.ramais) setRamais(d.ramais);
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    if (open) loadRamais();
+    if (open) loadRamais(false);
   }, [open]);
 
   function resetForm() {
@@ -152,7 +155,8 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
         return;
       }
       resetForm();
-      loadRamais();
+      invalidateCache("/api/ramais");
+      loadRamais(true);
     } finally {
       setSaving(false);
     }
@@ -161,7 +165,8 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
   async function handleDelete(id: number) {
     if (!confirm("Remover este ramal da lista?")) return;
     await fetch(`/api/ramais?id=${id}`, { method: "DELETE" });
-    loadRamais();
+    invalidateCache("/api/ramais");
+    loadRamais(true);
   }
 
   function copyRamal(r: RamalItem) {

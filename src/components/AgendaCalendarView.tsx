@@ -32,6 +32,8 @@ import {
 } from "lucide-react";
 import type { ClienteRow, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR, formatDateTimeBR, normalizeText } from "@/lib/utils";
+import { cachedFetch, getCached, invalidateCache } from "@/lib/clientCache";
+import { CalendarSkeleton } from "./LoadingSkeletons";
 
 interface PendenciaItem {
   id: number;
@@ -167,11 +169,21 @@ export function AgendaCalendarView({
 }) {
   const isLeaderOrAdmin = user.perfil === "ADMIN" || user.perfil === "LIDER";
 
-  const [viagens, setViagens] = useState<ViagemItem[]>([]);
-  const [pendencias, setPendencias] = useState<PendenciaItem[]>([]);
-  const [visitas, setVisitas] = useState<VisitaItem[]>([]);
-  const [clientes, setClientes] = useState<ClienteRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [viagens, setViagens] = useState<ViagemItem[]>(
+    () => getCached<{ viagens?: ViagemItem[] }>("/api/viagens")?.viagens || []
+  );
+  const [pendencias, setPendencias] = useState<PendenciaItem[]>(
+    () => getCached<{ pendencias?: PendenciaItem[] }>("/api/pendencias")?.pendencias || []
+  );
+  const [visitas, setVisitas] = useState<VisitaItem[]>(
+    () => getCached<{ visitas?: VisitaItem[] }>("/api/visitas")?.visitas || []
+  );
+  const [clientes, setClientes] = useState<ClienteRow[]>(
+    () => getCached<{ clientes?: ClienteRow[] }>("/api/clientes?situacao=ATIVO")?.clientes || []
+  );
+  const [loading, setLoading] = useState(
+    () => !getCached("/api/viagens") && !getCached("/api/pendencias")
+  );
 
   // Modo de visualização
   const [modo, setModo] = useState<"mensal" | "semanal" | "kanban">("mensal");
@@ -202,26 +214,32 @@ export function AgendaCalendarView({
     defaultDate?: string;
   } | null>(null);
 
-  async function loadAll() {
-    setLoading(true);
+  async function loadAll(force = false) {
+    if (force) {
+      invalidateCache("/api/viagens");
+      invalidateCache("/api/pendencias");
+      invalidateCache("/api/visitas");
+    }
+    const hasCache = Boolean(getCached("/api/viagens") || getCached("/api/pendencias"));
+    if (!hasCache) setLoading(true);
     try {
-      const [viagRes, pRes, vRes, cRes] = await Promise.all([
-        fetch("/api/viagens"),
-        fetch("/api/pendencias"),
-        fetch("/api/visitas"),
-        fetch("/api/clientes?situacao=ATIVO"),
+      const [viagD, pD, vD, cD] = await Promise.all([
+        cachedFetch<{ viagens?: ViagemItem[] }>("/api/viagens", { force }),
+        cachedFetch<{ pendencias?: PendenciaItem[] }>("/api/pendencias", { force }),
+        cachedFetch<{ visitas?: VisitaItem[] }>("/api/visitas", { force }),
+        cachedFetch<{ clientes?: ClienteRow[] }>("/api/clientes?situacao=ATIVO", { force }),
       ]);
-      if (viagRes.ok) setViagens((await viagRes.json()).viagens || []);
-      if (pRes.ok) setPendencias((await pRes.json()).pendencias || []);
-      if (vRes.ok) setVisitas((await vRes.json()).visitas || []);
-      if (cRes.ok) setClientes((await cRes.json()).clientes || []);
+      if (viagD?.viagens) setViagens(viagD.viagens);
+      if (pD?.pendencias) setPendencias(pD.pendencias);
+      if (vD?.visitas) setVisitas(vD.visitas);
+      if (cD?.clientes) setClientes(cD.clientes);
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadAll();
+    loadAll(false);
   }, []);
 
   const allEvents = useMemo<CalendarEvent[]>(() => {
@@ -603,9 +621,7 @@ export function AgendaCalendarView({
 
       {/* Conteúdo Principal */}
       {loading ? (
-        <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500">
-          Carregando agenda da equipe...
-        </div>
+        <CalendarSkeleton />
       ) : modo === "mensal" ? (
         /* CALENDÁRIO MENSAL — Alta Visibilidade */
         <div className="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-sm">

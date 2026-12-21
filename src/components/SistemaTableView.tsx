@@ -33,6 +33,8 @@ import {
   STATUS_MODULO_LABELS,
 } from "@/lib/utils";
 import { exportSistemaPDF, exportSistemaExcel } from "@/lib/exports";
+import { cachedFetch, getCached, invalidateCache } from "@/lib/clientCache";
+import { TableSkeleton } from "./LoadingSkeletons";
 import { ClienteFormModal } from "./ClienteFormModal";
 import { AcessosModal } from "./AcessosModal";
 
@@ -62,8 +64,15 @@ export function SistemaTableView({
   onOpenFicha,
   onClearInitialTecnico,
 }: Props) {
-  const [clientes, setClientes] = useState<ClienteRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [clientes, setClientes] = useState<ClienteRow[]>(() => {
+    const c = getCached<{ clientes?: ClienteRow[] }>(
+      `/api/clientes?sistema=${sistema.sigla}&situacao=ATIVO`
+    );
+    return c?.clientes || [];
+  });
+  const [loading, setLoading] = useState(
+    () => !getCached(`/api/clientes?sistema=${sistema.sigla}&situacao=ATIVO`)
+  );
 
   // Filtros (painel recolhível!)
   const [showFilters, setShowFilters] = useState(false);
@@ -111,21 +120,26 @@ export function SistemaTableView({
     return () => window.removeEventListener("keydown", onKey);
   }, [fullscreen]);
 
-  async function loadClientes() {
-    setLoading(true);
+  async function loadClientes(force = false) {
+    if (force) invalidateCache("/api/clientes");
+    const key = `/api/clientes?sistema=${sistema.sigla}&situacao=${fSituacao}`;
+    const cached = !force ? getCached<{ clientes?: ClienteRow[] }>(key) : null;
+    if (cached?.clientes) {
+      setClientes(cached.clientes);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await fetch(
-        `/api/clientes?sistema=${sistema.sigla}&situacao=${fSituacao}`
-      );
-      const data = await res.json();
-      setClientes(data.clientes || []);
+      const data = await cachedFetch<{ clientes?: ClienteRow[] }>(key, { force });
+      if (data?.clientes) setClientes(data.clientes);
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadClientes();
+    loadClientes(false);
     setPendingChanges({});
     setQuickEdit(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -737,9 +751,7 @@ export function SistemaTableView({
       {/* Tabela Comparativa Moderna e Ampla */}
       <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm overflow-hidden flex-1 flex flex-col min-h-0">
         {loading ? (
-          <div className="p-10 text-center text-sm text-slate-500">
-            Carregando clientes de {sistema.nome}...
-          </div>
+          <TableSkeleton rows={10} />
         ) : filteredClientes.length === 0 ? (
           <div className="p-10 text-center space-y-2">
             <p className="text-sm font-semibold text-slate-700">

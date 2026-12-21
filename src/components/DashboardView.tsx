@@ -38,6 +38,8 @@ import type {
   UserSession,
 } from "@/types";
 import { formatDateTimeBR } from "@/lib/utils";
+import { cachedFetch, getCached, invalidateCache } from "@/lib/clientCache";
+import { DashboardSkeleton } from "./LoadingSkeletons";
 
 interface DashboardProps {
   user: UserSession;
@@ -114,8 +116,10 @@ export function DashboardView({
   onOpenNewClient,
   onOpenOrientacao,
 }: DashboardProps) {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<DashboardData | null>(() =>
+    getCached<DashboardData>("/api/dashboard")
+  );
+  const [loading, setLoading] = useState(() => !getCached("/api/dashboard"));
 
   // Modal de Novo/Editar Aviso ou Orientação Passo a Passo (Admin / Líder)
   const canPostAviso = user.perfil === "ADMIN" || user.perfil === "LIDER";
@@ -168,19 +172,18 @@ export function DashboardView({
     setCheckedSteps({});
   }
 
-  async function loadDashboard() {
+  async function loadDashboard(force = false) {
     try {
-      const res = await fetch("/api/dashboard");
-      if (res.ok) {
-        setData(await res.json());
-      }
+      const d = await cachedFetch<DashboardData>("/api/dashboard", { force });
+      if (d) setData(d);
     } finally {
       setLoading(false);
     }
   }
 
   useEffect(() => {
-    loadDashboard();
+    loadDashboard(Boolean(refreshKey));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
 
   function handleImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
@@ -236,7 +239,8 @@ export function DashboardView({
       setAvTipo("INFO");
       setAvFixado(false);
       setShowAvisoModal(false);
-      await loadDashboard();
+      invalidateCache("/api/dashboard");
+      await loadDashboard(true);
     } finally {
       setAvSaving(false);
     }
@@ -245,15 +249,12 @@ export function DashboardView({
   async function handleDeleteAviso(id: number) {
     if (!confirm("Remover este aviso do mural do suporte?")) return;
     await fetch(`/api/avisos?id=${id}`, { method: "DELETE" });
-    await loadDashboard();
+    invalidateCache("/api/dashboard");
+    await loadDashboard(true);
   }
 
   if (loading || !data) {
-    return (
-      <div className="p-8 text-sm text-slate-500">
-        Carregando indicadores gerenciais...
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   const k = data.kpi;

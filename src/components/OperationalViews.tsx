@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import type { ClienteRow, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR, formatDateTimeBR, normalizeText } from "@/lib/utils";
+import { cachedFetch, getCached, invalidateCache } from "@/lib/clientCache";
 import {
   defaultPermissionsForRole,
   resolvePermissions,
@@ -1466,7 +1467,9 @@ export function ConhecimentoView({
   initialOpenNewOrientacao?: boolean;
   onConsumedInitial?: () => void;
 }) {
-  const [artigos, setArtigos] = useState<KbItem[]>([]);
+  const [artigos, setArtigos] = useState<KbItem[]>(
+    () => getCached<{ artigos?: KbItem[] }>("/api/conhecimento?sistema=TODOS")?.artigos || []
+  );
   const [tab, setTab] = useState<"ORIENTACAO" | "ARTIGO">("ORIENTACAO");
   const [fSys, setFSys] = useState("TODOS");
   const [busca, setBusca] = useState("");
@@ -1499,13 +1502,15 @@ export function ConhecimentoView({
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
   const [zoomImg, setZoomImg] = useState<string | null>(null);
 
-  async function load() {
-    const res = await fetch(`/api/conhecimento?sistema=${fSys}`);
-    if (res.ok) setArtigos((await res.json()).artigos || []);
+  async function load(force = false) {
+    if (force) invalidateCache("/api/conhecimento");
+    const key = `/api/conhecimento?sistema=${fSys}`;
+    const d = await cachedFetch<{ artigos?: KbItem[] }>(key, { force });
+    if (d?.artigos) setArtigos(d.artigos);
   }
 
   useEffect(() => {
-    load();
+    load(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fSys]);
 
@@ -1637,7 +1642,8 @@ export function ConhecimentoView({
       }
       setShowForm(false);
       setEditingId(null);
-      load();
+      invalidateCache("/api/dashboard");
+      load(true);
     } finally {
       setSaving(false);
     }
@@ -1646,7 +1652,8 @@ export function ConhecimentoView({
   async function handleDelete(id: number) {
     if (!confirm("Remover este registro da Base de Conhecimento?")) return;
     await fetch(`/api/conhecimento?id=${id}`, { method: "DELETE" });
-    load();
+    invalidateCache("/api/dashboard");
+    load(true);
   }
 
   const qNorm = normalizeText(busca);

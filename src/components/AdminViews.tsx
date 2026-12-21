@@ -344,7 +344,7 @@ export function AdministracaoView({
   tecnicos: TecnicoItem[];
   onSystemsChanged: () => void;
 }) {
-  const [tab, setTab] = useState<"usuarios" | "modulos" | "atalhos">("usuarios");
+  const [tab, setTab] = useState<"usuarios" | "modulos" | "atalhos" | "email">("usuarios");
   const [usuarios, setUsuarios] = useState<
     {
       id: number;
@@ -378,6 +378,18 @@ export function AdministracaoView({
   const [aDesc, setADesc] = useState("");
   const [aUrl, setAUrl] = useState("");
 
+  // Configuração SMTP / Webmail
+  const [smtpHost, setSmtpHost] = useState("mail.martinez.inf.br");
+  const [smtpPort, setSmtpPort] = useState("587");
+  const [smtpSecure, setSmtpSecure] = useState(false);
+  const [smtpUser, setSmtpUser] = useState("");
+  const [smtpPass, setSmtpPass] = useState("");
+  const [smtpFrom, setSmtpFrom] = useState("");
+  const [smtpHasPass, setSmtpHasPass] = useState(false);
+  const [smtpTestTo, setSmtpTestTo] = useState(user.email || "");
+  const [smtpSaving, setSmtpSaving] = useState(false);
+  const [smtpTesting, setSmtpTesting] = useState(false);
+
   async function loadUsers() {
     const res = await fetch("/api/usuarios");
     if (res.ok) setUsuarios((await res.json()).usuarios || []);
@@ -386,11 +398,76 @@ export function AdministracaoView({
     const res = await fetch("/api/atalhos");
     if (res.ok) setAtalhos((await res.json()).atalhos || []);
   }
+  async function loadSmtp() {
+    const res = await fetch("/api/admin/smtp");
+    if (res.ok) {
+      const c = (await res.json()).config;
+      if (c) {
+        setSmtpHost(c.host || "mail.martinez.inf.br");
+        setSmtpPort(String(c.port || 587));
+        setSmtpSecure(Boolean(c.secure));
+        setSmtpUser(c.user || "");
+        setSmtpFrom(c.from || "");
+        setSmtpHasPass(Boolean(c.has_password));
+      }
+    }
+  }
 
   useEffect(() => {
     loadUsers();
     loadAtalhos();
+    loadSmtp();
   }, []);
+
+  async function saveSmtp(e: React.FormEvent) {
+    e.preventDefault();
+    setMsg(null);
+    setSmtpSaving(true);
+    try {
+      const res = await fetch("/api/admin/smtp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          host: smtpHost,
+          port: Number(smtpPort || 587),
+          secure: smtpSecure,
+          user: smtpUser,
+          password: smtpPass || undefined,
+          from: smtpFrom || smtpUser,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setMsg(d.error || "Erro ao salvar configuração SMTP.");
+        return;
+      }
+      setSmtpPass("");
+      setSmtpHasPass(true);
+      setMsg("Configuração de Webmail (SMTP) salva com senha criptografada!");
+    } finally {
+      setSmtpSaving(false);
+    }
+  }
+
+  async function testSmtp() {
+    setMsg(null);
+    setSmtpTesting(true);
+    try {
+      const res = await fetch("/api/admin/smtp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "test", to: smtpTestTo }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setMsg(d.error || "Falha no envio de teste.");
+        return;
+      }
+      setMsg(d.message || "E-mail de teste enviado com sucesso!");
+    } finally {
+      setSmtpTesting(false);
+    }
+  }
 
   if (!user.permissoes.gerenciar_usuarios) {
     return (
@@ -491,12 +568,13 @@ export function AdministracaoView({
             Contas individuais, permissões granulares, cadastro de módulos e atalhos da página inicial.
           </p>
         </div>
-        <div className="flex gap-2 text-xs">
+        <div className="flex flex-wrap gap-2 text-xs">
           {(
             [
               ["usuarios", "Usuários e Permissões"],
               ["modulos", "Cadastrar Módulos"],
               ["atalhos", "Atalhos Rápidos"],
+              ["email", "Webmail / E-mail (SMTP)"],
             ] as const
           ).map(([k, label]) => (
             <button
@@ -744,6 +822,116 @@ export function AdministracaoView({
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {tab === "email" && (
+        <div className="space-y-4">
+          <form onSubmit={saveSmtp} className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 text-xs">
+            <div>
+              <h3 className="text-sm font-bold text-[#0F294A]">
+                Integração com Webmail Corporativo (SMTP)
+              </h3>
+              <p className="text-slate-500 mt-0.5">
+                Configure a conta SMTP do seu escritório (ex.: <span className="font-mono">mail.martinez.inf.br</span>). Toda vez que uma <strong>Viagem</strong> for agendada ou alterada, um e-mail completo com roteiro, encaixes, carro/placa e orientações será enviado automaticamente para o e-mail de cada técnico escalado.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <label className="block font-semibold text-slate-700 mb-1">Servidor SMTP *</label>
+                <input
+                  required
+                  value={smtpHost}
+                  onChange={(e) => setSmtpHost(e.target.value)}
+                  placeholder="Ex.: mail.martinez.inf.br ou smtp.kinghost.net"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Porta *</label>
+                <input
+                  required
+                  type="number"
+                  value={smtpPort}
+                  onChange={(e) => setSmtpPort(e.target.value)}
+                  placeholder="587 ou 465"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">E-mail / Usuário SMTP *</label>
+                <input
+                  required
+                  value={smtpUser}
+                  onChange={(e) => setSmtpUser(e.target.value)}
+                  placeholder="central@martinez.inf.br"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Senha {smtpHasPass ? "(já salva — deixe vazio para manter)" : "*"}
+                </label>
+                <input
+                  type="password"
+                  required={!smtpHasPass}
+                  value={smtpPass}
+                  onChange={(e) => setSmtpPass(e.target.value)}
+                  placeholder={smtpHasPass ? "•••••••• (criptografada)" : "Senha da conta de e-mail"}
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Remetente (From)</label>
+                <input
+                  value={smtpFrom}
+                  onChange={(e) => setSmtpFrom(e.target.value)}
+                  placeholder="Mesmo do usuário se vazio"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={smtpSecure}
+                onChange={(e) => setSmtpSecure(e.target.checked)}
+              />
+              Usar SSL/TLS direto (marque para porta 465; deixe desmarcado para porta 587 STARTTLS)
+            </label>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100">
+              <div className="flex items-center gap-2 flex-1 max-w-md">
+                <input
+                  type="email"
+                  value={smtpTestTo}
+                  onChange={(e) => setSmtpTestTo(e.target.value)}
+                  placeholder="E-mail para receber o teste..."
+                  className="flex-1 px-3 py-1.5 border border-slate-300 rounded-lg"
+                />
+                <button
+                  type="button"
+                  disabled={smtpTesting || !smtpHasPass}
+                  onClick={testSmtp}
+                  className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-900 disabled:opacity-50 text-white font-semibold rounded-lg"
+                >
+                  {smtpTesting ? "Enviando..." : "Testar Envio"}
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={smtpSaving}
+                className="px-5 py-2 bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 text-white font-semibold rounded-lg"
+              >
+                {smtpSaving ? "Salvando..." : "Salvar Configuração SMTP"}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

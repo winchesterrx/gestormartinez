@@ -4,6 +4,7 @@ import { requireAuth } from "@/lib/security/auth";
 import { query, execute } from "@/lib/db/pool";
 import { logAudit } from "@/lib/audit";
 import { notifyTecnicos } from "@/lib/notifications";
+import { sendViagemEmailToTeam } from "@/lib/mailer";
 
 const paradaSchema = z.object({
   cliente_id: z.number().int().positive(),
@@ -200,7 +201,24 @@ export async function POST(req: NextRequest) {
     criadoPorNome: auth.user.nome,
   });
 
-  return NextResponse.json({ ok: true, id: res.insertId }, { status: 201 });
+  // Disparo automático para o Webmail vinculado de cada técnico escalado (não bloqueia em caso de SMTP não configurado)
+  const emailResult = await sendViagemEmailToTeam({
+    tecnicoIds: equipeUnica.map((m) => m.id),
+    titulo: d.titulo.trim(),
+    dataSaida: d.data_saida,
+    dataRetorno: d.data_retorno || null,
+    horarioSaida: d.horario_saida || null,
+    veiculo: veicDisplay,
+    paradas: d.paradas,
+    orientacoes: d.orientacoes || null,
+    criadoPorNome: auth.user.nome,
+    isUpdate: false,
+  });
+
+  return NextResponse.json(
+    { ok: true, id: res.insertId, emailSent: emailResult.ok, emailCount: emailResult.sentCount || 0 },
+    { status: 201 }
+  );
 }
 
 export async function PATCH(req: NextRequest) {
@@ -267,6 +285,20 @@ export async function PATCH(req: NextRequest) {
         referenciaId: id,
         targetView: "agenda",
         criadoPorNome: auth.user.nome,
+      });
+
+      const veicUpd = [body.veiculo_nome, body.veiculo_placa].filter(Boolean).join(" • ") || body.veiculo || null;
+      await sendViagemEmailToTeam({
+        tecnicoIds: equipeUnica.map((m) => m.id),
+        titulo: body.titulo || `Viagem #${id}`,
+        dataSaida: body.data_saida || "",
+        dataRetorno: body.data_retorno || null,
+        horarioSaida: body.horario_saida || null,
+        veiculo: veicUpd,
+        paradas: body.paradas,
+        orientacoes: body.orientacoes || null,
+        criadoPorNome: auth.user.nome,
+        isUpdate: true,
       });
     }
   }

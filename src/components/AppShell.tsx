@@ -28,9 +28,13 @@ import {
   Bell,
   CalendarDays,
   AlertTriangle,
+  Sun,
+  Moon,
+  RefreshCw,
 } from "lucide-react";
 import type { ActiveView, ModuloItem, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR } from "@/lib/utils";
+import { clearAllCache, prefetchUrls } from "@/lib/clientCache";
 import { AuthScreen } from "./AuthScreen";
 import { DashboardView } from "./DashboardView";
 import { SistemaTableView } from "./SistemaTableView";
@@ -82,6 +86,8 @@ export function AppShell() {
   const [view, setView] = useState<ActiveView>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [sistemas, setSistemas] = useState<SistemaItem[]>([]);
   const [modulos, setModulos] = useState<ModuloItem[]>([]);
@@ -158,10 +164,38 @@ export function AppShell() {
     try {
       const saved = localStorage.getItem("cm_sidebar_open");
       if (saved === "0") setSidebarOpen(false);
+      const savedTheme = localStorage.getItem("cm_theme");
+      if (savedTheme === "dark") {
+        setDarkMode(true);
+        document.documentElement.classList.add("dark");
+      }
     } catch {
       // ignora
     }
   }, []);
+
+  function toggleDarkMode() {
+    setDarkMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem("cm_theme", next ? "dark" : "light");
+      } catch {
+        // ignora
+      }
+      if (next) document.documentElement.classList.add("dark");
+      else document.documentElement.classList.remove("dark");
+      return next;
+    });
+  }
+
+  function handleForceRefresh() {
+    setRefreshing(true);
+    clearAllCache();
+    loadBaseMetadata();
+    loadNotifs();
+    setRefreshKey((k) => k + 1);
+    setTimeout(() => setRefreshing(false), 600);
+  }
 
   function toggleSidebar() {
     setSidebarOpen((prev) => {
@@ -223,6 +257,15 @@ export function AppShell() {
     if (user) {
       loadBaseMetadata();
       loadNotifs();
+      // Pré-carrega em segundo plano as telas mais acessadas para navegação instantânea (0ms)
+      prefetchUrls([
+        "/api/dashboard",
+        "/api/ramais",
+        "/api/clientes?sistema=SIS&situacao=ATIVO",
+        "/api/pendencias",
+        "/api/viagens",
+        "/api/conhecimento?sistema=TODOS",
+      ]);
       const iv = setInterval(loadNotifs, 60000);
       return () => clearInterval(iv);
     }
@@ -638,7 +681,7 @@ export function AppShell() {
             )}
           </div>
 
-          {/* Direita: Botão Novo Município + Sino de Alertas + Perfil do Usuário */}
+          {/* Direita: Botão Novo Município + Atualizar + Dark Mode + Sino + Perfil */}
           <div className="flex items-center gap-1.5 shrink-0">
             {user.permissoes.cadastrar_clientes && (
               <button
@@ -648,6 +691,22 @@ export function AppShell() {
                 <Plus className="w-3.5 h-3.5" /> Novo Município
               </button>
             )}
+
+            <button
+              onClick={handleForceRefresh}
+              title="Atualizar dados do servidor"
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors"
+            >
+              <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin text-[#0284C7]" : ""}`} />
+            </button>
+
+            <button
+              onClick={toggleDarkMode}
+              title={darkMode ? "Alternar para Modo Claro" : "Alternar para Modo Escuro"}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors"
+            >
+              {darkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
+            </button>
 
             {/* Sino de Notificações em Tempo Real */}
             <div className="relative">
