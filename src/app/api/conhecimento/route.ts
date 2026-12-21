@@ -7,6 +7,8 @@ import { logAudit } from "@/lib/audit";
 export interface PassoOrientacao {
   texto: string;
   imagem_url?: string | null;
+  link_url?: string | null;
+  link_label?: string | null;
 }
 
 function parsePassos(raw: string | null | undefined): PassoOrientacao[] {
@@ -16,16 +18,25 @@ function parsePassos(raw: string | null | undefined): PassoOrientacao[] {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .map((item) => {
-        if (typeof item === "string") return { texto: item.trim(), imagem_url: null };
+        if (typeof item === "string") {
+          return { texto: item.trim(), imagem_url: null, link_url: null, link_label: null };
+        }
         return {
           texto: String(item?.texto || "").trim(),
           imagem_url: item?.imagem_url ? String(item.imagem_url).trim() : null,
+          link_url: item?.link_url ? String(item.link_url).trim() : null,
+          link_label: item?.link_label ? String(item.link_label).trim() : null,
         };
       })
-      .filter((p) => p.texto.length > 0 || Boolean(p.imagem_url));
+      .filter((p) => p.texto.length > 0 || Boolean(p.imagem_url) || Boolean(p.link_url));
   } catch {
     return [];
   }
+}
+
+function isValidHttpUrl(url?: string | null): boolean {
+  if (!url || url.trim() === "") return true;
+  return /^https?:\/\//i.test(url.trim());
 }
 
 function isValidImageUrl(url?: string | null): boolean {
@@ -106,6 +117,8 @@ export async function GET(req: NextRequest) {
 const passoSchema = z.object({
   texto: z.string().max(2000).default(""),
   imagem_url: z.string().max(2_500_000).nullable().optional(),
+  link_url: z.string().max(1000).nullable().optional(),
+  link_label: z.string().max(140).nullable().optional(),
 });
 
 const createSchema = z.object({
@@ -145,13 +158,21 @@ export async function POST(req: NextRequest) {
     .map((p) => ({
       texto: p.texto.trim(),
       imagem_url: p.imagem_url?.trim() || null,
+      link_url: p.link_url?.trim() || null,
+      link_label: p.link_label?.trim() || null,
     }))
-    .filter((p) => p.texto.length > 0 || Boolean(p.imagem_url));
+    .filter((p) => p.texto.length > 0 || Boolean(p.imagem_url) || Boolean(p.link_url));
 
   for (const p of cleanPassos) {
     if (!isValidImageUrl(p.imagem_url)) {
       return NextResponse.json(
         { error: "Uma das imagens anexadas nos passos é inválida." },
+        { status: 400 }
+      );
+    }
+    if (!isValidHttpUrl(p.link_url)) {
+      return NextResponse.json(
+        { error: "Link inválido no passo. Use um endereço iniciado por http:// ou https://" },
         { status: 400 }
       );
     }
@@ -238,13 +259,21 @@ export async function PATCH(req: NextRequest) {
     .map((p) => ({
       texto: p.texto.trim(),
       imagem_url: p.imagem_url?.trim() || null,
+      link_url: p.link_url?.trim() || null,
+      link_label: p.link_label?.trim() || null,
     }))
-    .filter((p) => p.texto.length > 0 || Boolean(p.imagem_url));
+    .filter((p) => p.texto.length > 0 || Boolean(p.imagem_url) || Boolean(p.link_url));
 
   for (const p of cleanPassos) {
     if (!isValidImageUrl(p.imagem_url)) {
       return NextResponse.json(
         { error: "Uma das imagens anexadas nos passos é inválida." },
+        { status: 400 }
+      );
+    }
+    if (!isValidHttpUrl(p.link_url)) {
+      return NextResponse.json(
+        { error: "Link inválido no passo. Use um endereço iniciado por http:// ou https://" },
         { status: 400 }
       );
     }

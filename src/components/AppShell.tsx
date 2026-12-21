@@ -90,6 +90,8 @@ export function AppShell() {
 
   const [fichaClienteId, setFichaClienteId] = useState<number | null>(null);
   const [initialTecFilter, setInitialTecFilter] = useState<number | null>(null);
+  const [kbInitialOrientacaoId, setKbInitialOrientacaoId] = useState<number | null>(null);
+  const [kbInitialOpenNew, setKbInitialOpenNew] = useState(false);
 
   // Novo Município Global (acessível direto pelo Navbar e pelo Header!)
   const [showSystemPicker, setShowSystemPicker] = useState(false);
@@ -788,6 +790,16 @@ export function AppShell() {
                 setView("SIS");
               }}
               onOpenNewClient={(sigla) => openGlobalNewClient(sigla)}
+              onOpenOrientacao={(target) => {
+                if (target === "NEW") {
+                  setKbInitialOpenNew(true);
+                  setKbInitialOrientacaoId(null);
+                } else {
+                  setKbInitialOrientacaoId(target);
+                  setKbInitialOpenNew(false);
+                }
+                setView("conhecimento");
+              }}
             />
           )}
 
@@ -815,7 +827,17 @@ export function AppShell() {
             <PendenciasView tecnicos={tecnicos} sistemas={sistemas} />
           )}
           {view === "visitas" && <VisitasView tecnicos={tecnicos} />}
-          {view === "conhecimento" && <ConhecimentoView sistemas={sistemas} />}
+          {view === "conhecimento" && (
+            <ConhecimentoView
+              sistemas={sistemas}
+              initialOrientacaoId={kbInitialOrientacaoId}
+              initialOpenNewOrientacao={kbInitialOpenNew}
+              onConsumedInitial={() => {
+                setKbInitialOrientacaoId(null);
+                setKbInitialOpenNew(false);
+              }}
+            />
+          )}
           {view === "bases-teste" && (
             <BasesTesteView sistemas={sistemas} tecnicos={tecnicos} />
           )}

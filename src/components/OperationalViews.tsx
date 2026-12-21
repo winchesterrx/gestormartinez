@@ -29,6 +29,8 @@ import {
   Edit3,
   Search,
   ChevronRight,
+  ExternalLink,
+  Link2,
 } from "lucide-react";
 import type { ClienteRow, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR, formatDateTimeBR, normalizeText } from "@/lib/utils";
@@ -1432,6 +1434,8 @@ export function VisitasView({ tecnicos }: { tecnicos: TecnicoItem[] }) {
 interface KbPasso {
   texto: string;
   imagem_url?: string | null;
+  link_url?: string | null;
+  link_label?: string | null;
 }
 
 interface KbItem {
@@ -1451,7 +1455,17 @@ interface KbItem {
   atualizado_em: string;
 }
 
-export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
+export function ConhecimentoView({
+  sistemas,
+  initialOrientacaoId,
+  initialOpenNewOrientacao,
+  onConsumedInitial,
+}: {
+  sistemas: SistemaItem[];
+  initialOrientacaoId?: number | null;
+  initialOpenNewOrientacao?: boolean;
+  onConsumedInitial?: () => void;
+}) {
   const [artigos, setArtigos] = useState<KbItem[]>([]);
   const [tab, setTab] = useState<"ORIENTACAO" | "ARTIGO">("ORIENTACAO");
   const [fSys, setFSys] = useState("TODOS");
@@ -1473,11 +1487,11 @@ export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
   const [solucao, setSolucao] = useState("");
   const [sql, setSql] = useState("");
 
-  // Campos de Orientação Passo a Passo (cada passo com texto + imagem/print opcional!)
+  // Campos de Orientação Passo a Passo (cada passo com texto + link + imagem/print opcional!)
   const [passos, setPassos] = useState<KbPasso[]>([
-    { texto: "", imagem_url: null },
-    { texto: "", imagem_url: null },
-    { texto: "", imagem_url: null },
+    { texto: "", imagem_url: null, link_url: "", link_label: "" },
+    { texto: "", imagem_url: null, link_url: "", link_label: "" },
+    { texto: "", imagem_url: null, link_url: "", link_label: "" },
   ]);
 
   // Modal de Leitura Interativa da Orientação + Lightbox de imagem
@@ -1495,6 +1509,27 @@ export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fSys]);
 
+  useEffect(() => {
+    if (initialOpenNewOrientacao) {
+      openNewForm("ORIENTACAO");
+      onConsumedInitial?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialOpenNewOrientacao]);
+
+  useEffect(() => {
+    if (initialOrientacaoId && artigos.length > 0) {
+      const found = artigos.find((a) => a.id === initialOrientacaoId);
+      if (found) {
+        setTab("ORIENTACAO");
+        setReadingItem(found);
+        setCheckedSteps({});
+        onConsumedInitial?.();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialOrientacaoId, artigos]);
+
   function openNewForm(targetTab: "ORIENTACAO" | "ARTIGO") {
     setTab(targetTab);
     setEditingId(null);
@@ -1506,9 +1541,9 @@ export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
     setSolucao("");
     setSql("");
     setPassos([
-      { texto: "", imagem_url: null },
-      { texto: "", imagem_url: null },
-      { texto: "", imagem_url: null },
+      { texto: "", imagem_url: null, link_url: "", link_label: "" },
+      { texto: "", imagem_url: null, link_url: "", link_label: "" },
+      { texto: "", imagem_url: null, link_url: "", link_label: "" },
     ]);
     setFormError(null);
     setShowForm(true);
@@ -1527,8 +1562,13 @@ export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
     setSql(item.comandos_sql || "");
     setPassos(
       item.passos && item.passos.length > 0
-        ? item.passos.map((p) => ({ texto: p.texto, imagem_url: p.imagem_url || null }))
-        : [{ texto: "", imagem_url: null }]
+        ? item.passos.map((p) => ({
+            texto: p.texto,
+            imagem_url: p.imagem_url || null,
+            link_url: p.link_url || "",
+            link_label: p.link_label || "",
+          }))
+        : [{ texto: "", imagem_url: null, link_url: "", link_label: "" }]
     );
     setFormError(null);
     setShowForm(true);
@@ -1558,8 +1598,13 @@ export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
     const cleanPassos =
       tab === "ORIENTACAO"
         ? passos
-            .map((p) => ({ texto: p.texto.trim(), imagem_url: p.imagem_url || null }))
-            .filter((p) => p.texto.length > 0 || Boolean(p.imagem_url))
+            .map((p) => ({
+              texto: p.texto.trim(),
+              imagem_url: p.imagem_url || null,
+              link_url: p.link_url?.trim() || null,
+              link_label: p.link_label?.trim() || null,
+            }))
+            .filter((p) => p.texto.length > 0 || Boolean(p.imagem_url) || Boolean(p.link_url))
         : [];
 
     if (tab === "ORIENTACAO" && cleanPassos.length === 0) {
@@ -1786,16 +1831,19 @@ export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
                 className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
               />
 
-              {/* Passos numerados com anexo de print/imagem por passo */}
+              {/* Passos numerados com anexo de link e print/imagem por passo */}
               <div className="bg-indigo-50/40 border border-indigo-200/80 rounded-xl p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase text-indigo-900">
-                    Etapas do Passo a Passo (você pode anexar print/imagem em qualquer passo)
+                    Etapas do Passo a Passo (anexe link e/ou print em qualquer passo)
                   </span>
                   <button
                     type="button"
                     onClick={() =>
-                      setPassos((prev) => [...prev, { texto: "", imagem_url: null }])
+                      setPassos((prev) => [
+                        ...prev,
+                        { texto: "", imagem_url: null, link_url: "", link_label: "" },
+                      ])
                     }
                     className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold flex items-center gap-1"
                   >
@@ -1852,6 +1900,38 @@ export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
                             </button>
                           )}
                         </div>
+                      </div>
+
+                      {/* Link opcional neste passo */}
+                      <div className="pl-8 grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                        <div className="relative sm:col-span-2">
+                          <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                          <input
+                            type="url"
+                            value={p.link_url || ""}
+                            onChange={(e) =>
+                              setPassos((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, link_url: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="Link deste passo (opcional: https://...)"
+                            className="w-full pl-8 pr-2.5 py-1.5 text-[11.5px] bg-slate-50 focus:bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+                        <input
+                          value={p.link_label || ""}
+                          onChange={(e) =>
+                            setPassos((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, link_label: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Nome do botão (opcional)"
+                          className="px-2.5 py-1.5 text-[11.5px] bg-slate-50 focus:bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
                       </div>
 
                       {p.imagem_url && (
@@ -2226,6 +2306,20 @@ export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
                                 {step.texto}
                               </span>
                             </button>
+
+                            {step.link_url && (
+                              <div className="pl-9">
+                                <a
+                                  href={step.link_url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-[#0284C7] text-xs font-semibold transition-colors"
+                                >
+                                  <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{step.link_label || step.link_url}</span>
+                                </a>
+                              </div>
+                            )}
 
                             {step.imagem_url && (
                               <div className="pl-9">

@@ -100,12 +100,55 @@ export async function GET() {
       };
     });
 
+    const orientacoesKbRaw = await query<{
+      id: number;
+      titulo: string;
+      categoria: string;
+      resumo: string | null;
+      passos_json: string | null;
+      sistema_sigla: string | null;
+      autor_nome: string | null;
+      atualizado_em: string;
+    }>(`
+      SELECT k.id, k.titulo, k.categoria, k.resumo, k.passos_json,
+             s.sigla AS sistema_sigla, u.nome AS autor_nome, k.atualizado_em
+      FROM base_conhecimento k
+      LEFT JOIN sistemas s ON s.id = k.sistema_id
+      LEFT JOIN usuarios u ON u.id = k.autor_id
+      WHERE k.situacao != 'INATIVO' AND k.tipo_registro = 'ORIENTACAO'
+      ORDER BY k.atualizado_em DESC
+      LIMIT 20
+    `);
+
+    const orientacoesKb = orientacoesKbRaw.map((o) => {
+      let totalPassos = 0;
+      if (o.passos_json) {
+        try {
+          const arr = JSON.parse(o.passos_json);
+          if (Array.isArray(arr)) totalPassos = arr.length;
+        } catch {
+          totalPassos = 0;
+        }
+      }
+      return {
+        id: o.id,
+        titulo: o.titulo,
+        categoria: o.categoria,
+        resumo: o.resumo,
+        sistema_sigla: o.sistema_sigla,
+        autor_nome: o.autor_nome,
+        atualizado_em: o.atualizado_em,
+        total_passos: totalPassos,
+      };
+    });
+
     return NextResponse.json({
       kpi: kpi || {},
       sistemas,
       tecnicos,
       atalhos,
       avisos,
+      orientacoesKb,
       mensagemRotina:
         rotinaCfg?.valor ||
         "Verifique diariamente o Webmail e o Gestor Fiorilli. Mantenha as bases de teste atualizadas.",

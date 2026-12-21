@@ -45,6 +45,18 @@ interface DashboardProps {
   onNavigate: (view: ActiveView) => void;
   onSelectTecnico: (tecId: number) => void;
   onOpenNewClient: (defaultSigla?: "SIS" | "SIE" | "SAS" | "SBB") => void;
+  onOpenOrientacao?: (target: number | "NEW") => void;
+}
+
+interface OrientacaoKbResumo {
+  id: number;
+  titulo: string;
+  categoria: string;
+  resumo: string | null;
+  sistema_sigla: string | null;
+  autor_nome: string | null;
+  atualizado_em: string;
+  total_passos: number;
 }
 
 interface DashboardData {
@@ -53,6 +65,7 @@ interface DashboardData {
   tecnicos: TecnicoItem[];
   atalhos: AtalhoItem[];
   avisos: AvisoItem[];
+  orientacoesKb?: OrientacaoKbResumo[];
   mensagemRotina: string;
 }
 
@@ -99,6 +112,7 @@ export function DashboardView({
   onNavigate,
   onSelectTecnico,
   onOpenNewClient,
+  onOpenOrientacao,
 }: DashboardProps) {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -244,6 +258,7 @@ export function DashboardView({
 
   const k = data.kpi;
   const avisos = data.avisos || [];
+  const orientacoesKb = data.orientacoesKb || [];
 
   return (
     <div className="space-y-6">
@@ -284,7 +299,7 @@ export function DashboardView({
       </div>
 
       {/* Mural de Avisos e Orientações (Passo a Passo) da Coordenação */}
-      {(avisos.length > 0 || canPostAviso) && (
+      {(avisos.length > 0 || orientacoesKb.length > 0 || canPostAviso) && (
         <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3.5">
             <div className="flex items-center gap-2.5">
@@ -296,7 +311,7 @@ export function DashboardView({
                   Mural de Avisos e Orientações
                 </h2>
                 <p className="text-[11px] text-slate-500">
-                  Comunicados, imagens e guias passo a passo publicados pela coordenação
+                  Comunicados da coordenação e atalhos diretos para as orientações da Base de Conhecimento
                 </p>
               </div>
             </div>
@@ -307,7 +322,7 @@ export function DashboardView({
                   [
                     ["TODOS", "Todos"],
                     ["AVISO", "Avisos"],
-                    ["ORIENTACAO", "Orientações"],
+                    ["ORIENTACAO", `Orientações (${orientacoesKb.length})`],
                   ] as const
                 ).map(([tabKey, tabLabel]) => (
                   <button
@@ -327,8 +342,12 @@ export function DashboardView({
               {canPostAviso && (
                 <div className="flex items-center gap-1.5">
                   <button
-                    onClick={() => openNewMuralItem("ORIENTACAO")}
-                    className="px-3 py-1.5 text-xs font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-lg flex items-center gap-1.5 shadow-sm"
+                    onClick={() =>
+                      onOpenOrientacao
+                        ? onOpenOrientacao("NEW")
+                        : openNewMuralItem("ORIENTACAO")
+                    }
+                    className="px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg flex items-center gap-1.5 shadow-sm"
                   >
                     <ListChecks className="w-3.5 h-3.5" /> Nova Orientação
                   </button>
@@ -343,6 +362,55 @@ export function DashboardView({
             </div>
           </div>
 
+          {/* Lista Rápida de Orientações da Base de Conhecimento (clicou → vai direto pra aba e abre tudo!) */}
+          {(muralTab === "TODOS" || muralTab === "ORIENTACAO") && orientacoesKb.length > 0 && (
+            <div className="mb-4">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+                  <ListChecks className="w-3.5 h-3.5" /> Orientações Passo a Passo (Base de Conhecimento)
+                </span>
+                <button
+                  onClick={() => onNavigate("conhecimento")}
+                  className="text-[11px] font-semibold text-[#0284C7] hover:underline"
+                >
+                  Ver todas →
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {orientacoesKb.map((o) => (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() =>
+                      onOpenOrientacao
+                        ? onOpenOrientacao(o.id)
+                        : onNavigate("conhecimento")
+                    }
+                    className="text-left p-3 rounded-xl bg-indigo-50/60 hover:bg-indigo-100/70 border border-indigo-200/80 hover:border-indigo-400 transition-all flex items-center justify-between gap-2 group"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 mb-1">
+                        <span className="px-1.5 py-0.2 rounded bg-[#0F294A] text-white text-[9.5px] font-bold">
+                          {o.sistema_sigla || "GERAL"}
+                        </span>
+                        <span className="px-1.5 py-0.2 rounded bg-white text-indigo-700 border border-indigo-200 text-[9.5px] font-bold">
+                          {o.categoria}
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-medium">
+                          {o.total_passos} passo{o.total_passos === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                      <p className="text-xs font-extrabold text-[#0F294A] group-hover:text-indigo-700 truncate">
+                        {o.titulo}
+                      </p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-indigo-500 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {(() => {
             const visibleAvisos = avisos.filter((av) => {
               const cat = av.categoria || (av.passos && av.passos.length > 0 ? "ORIENTACAO" : "AVISO");
@@ -350,7 +418,7 @@ export function DashboardView({
               return cat === muralTab;
             });
 
-            if (visibleAvisos.length === 0) {
+            if (visibleAvisos.length === 0 && (muralTab === "AVISO" || orientacoesKb.length === 0)) {
               return (
                 <div className="border border-dashed border-slate-200 rounded-xl p-5 text-center text-xs text-slate-500">
                   {muralTab === "ORIENTACAO"
@@ -359,6 +427,7 @@ export function DashboardView({
                 </div>
               );
             }
+            if (visibleAvisos.length === 0) return null;
 
             return (
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
