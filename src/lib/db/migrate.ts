@@ -217,6 +217,8 @@ export const SCHEMA_STATEMENTS: string[] = [
     prazo DATE NULL,
     status ENUM('ABERTA','EM_ANALISE','EM_ANDAMENTO','AGUARDANDO_CLIENTE','AGUARDANDO_PROGRAMACAO','AGUARDANDO_VALIDACAO','CONCLUIDA','CANCELADA') NOT NULL DEFAULT 'ABERTA',
     numero_chamado VARCHAR(60) NULL,
+    publica TINYINT(1) NOT NULL DEFAULT 0,
+    participantes_json TEXT NULL,
     observacoes TEXT NULL,
     data_conclusao DATETIME NULL,
     criado_por INT NULL,
@@ -429,6 +431,37 @@ export const SCHEMA_STATEMENTS: string[] = [
     INDEX idx_viagem_data (data_saida, status),
     CONSTRAINT fk_viagem_cliente FOREIGN KEY (cliente_id) REFERENCES clientes(id) ON DELETE CASCADE,
     CONSTRAINT fk_viagem_criado FOREIGN KEY (criado_por) REFERENCES usuarios(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS pendencias_timeline (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    pendencia_id INT NOT NULL,
+    usuario_id INT NULL,
+    usuario_nome VARCHAR(140) NOT NULL,
+    tipo ENUM('CRIACAO','STATUS','COMENTARIO','PARTICIPANTES','EDICAO') NOT NULL DEFAULT 'COMENTARIO',
+    mensagem TEXT NOT NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_ptl_pend (pendencia_id, criado_em),
+    CONSTRAINT fk_ptl_pendencia FOREIGN KEY (pendencia_id) REFERENCES pendencias(id) ON DELETE CASCADE,
+    CONSTRAINT fk_ptl_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS notificacoes_usuario (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    usuario_id INT NULL,
+    tecnico_id INT NULL,
+    tipo ENUM('NOVA_PENDENCIA','PENDENCIA_ATUALIZADA','NOVA_VIAGEM','VIAGEM_ATUALIZADA','GERAL') NOT NULL DEFAULT 'GERAL',
+    titulo VARCHAR(200) NOT NULL,
+    mensagem VARCHAR(500) NULL,
+    referencia_id INT NULL,
+    target_view VARCHAR(40) NOT NULL DEFAULT 'agenda',
+    lida TINYINT(1) NOT NULL DEFAULT 0,
+    criado_por_nome VARCHAR(140) NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_not_user (usuario_id, lida, criado_em),
+    INDEX idx_not_tec (tecnico_id, lida, criado_em),
+    CONSTRAINT fk_not_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE,
+    CONSTRAINT fk_not_tecnico FOREIGN KEY (tecnico_id) REFERENCES tecnicos(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 
@@ -574,6 +607,22 @@ export async function runMigrations(externalConn?: mysql.Connection) {
       const exists = Number((colRows as { cnt: number }[])[0]?.cnt || 0) > 0;
       if (!exists) {
         await conn.execute(`ALTER TABLE viagens ADD COLUMN ${col} ${def}`);
+      }
+    }
+
+    const pendCols: [string, string][] = [
+      ["publica", "TINYINT(1) NOT NULL DEFAULT 0"],
+      ["participantes_json", "TEXT NULL"],
+    ];
+    for (const [col, def] of pendCols) {
+      const [colRows] = await conn.execute(
+        `SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pendencias' AND COLUMN_NAME = ?`,
+        [col]
+      );
+      const exists = Number((colRows as { cnt: number }[])[0]?.cnt || 0) > 0;
+      if (!exists) {
+        await conn.execute(`ALTER TABLE pendencias ADD COLUMN ${col} ${def}`);
       }
     }
 

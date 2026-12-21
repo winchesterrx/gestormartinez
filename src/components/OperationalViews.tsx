@@ -19,6 +19,10 @@ import {
   Lock,
   X,
   AlertCircle,
+  Globe,
+  GripVertical,
+  History,
+  Send,
 } from "lucide-react";
 import type { ClienteRow, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR, formatDateTimeBR, normalizeText } from "@/lib/utils";
@@ -661,6 +665,9 @@ interface PendenciaRow {
   cliente_nome: string | null;
   sistema_sigla: string | null;
   responsavel_nome: string | null;
+  publica?: boolean;
+  participantes?: { id: number; nome: string }[];
+  total_eventos?: number;
 }
 
 const PEND_STATUS = [
@@ -693,6 +700,41 @@ export function PendenciasView({
   const [prioridade, setPrioridade] = useState("NORMAL");
   const [prazo, setPrazo] = useState("");
   const [chamado, setChamado] = useState("");
+  const [publica, setPublica] = useState(false);
+  const [participanteIds, setParticipanteIds] = useState<number[]>([]);
+
+  // Drag-and-Drop no Kanban
+  const [draggingId, setDraggingId] = useState<number | null>(null);
+  const [dragOverCol, setDragOverCol] = useState<string | null>(null);
+
+  // Modal de Linha do Tempo
+  const [timelineTarget, setTimelineTarget] = useState<PendenciaRow | null>(null);
+  const [timelineEvents, setTimelineEvents] = useState<
+    { id: number; usuario_nome: string; tipo: string; mensagem: string; criado_em: string }[]
+  >([]);
+  const [timelineMsg, setTimelineMsg] = useState("");
+
+  async function openTimeline(p: PendenciaRow) {
+    setTimelineTarget(p);
+    setTimelineEvents([]);
+    const res = await fetch(`/api/pendencias/${p.id}/timeline`);
+    if (res.ok) setTimelineEvents((await res.json()).eventos || []);
+  }
+
+  async function postTimeline(e: React.FormEvent) {
+    e.preventDefault();
+    if (!timelineTarget || !timelineMsg.trim()) return;
+    const res = await fetch(`/api/pendencias/${timelineTarget.id}/timeline`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mensagem: timelineMsg.trim() }),
+    });
+    if (res.ok) {
+      setTimelineMsg("");
+      openTimeline(timelineTarget);
+      load();
+    }
+  }
 
   async function load() {
     const [pRes, cRes] = await Promise.all([
@@ -709,6 +751,10 @@ export function PendenciasView({
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
+    const participantes = tecnicos
+      .filter((t) => participanteIds.includes(t.id) && String(t.id) !== responsavelId)
+      .map((t) => ({ id: t.id, nome: t.nome }));
+
     const res = await fetch("/api/pendencias", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -721,18 +767,23 @@ export function PendenciasView({
         prioridade,
         prazo: prazo || null,
         numero_chamado: chamado || null,
+        publica,
+        participantes,
       }),
     });
     if (res.ok) {
       setTitulo("");
       setDescricao("");
       setChamado("");
+      setPublica(false);
+      setParticipanteIds([]);
       setShowForm(false);
       load();
     }
   }
 
   async function updateStatus(id: number, status: string) {
+    setItems((prev) => prev.map((p) => (p.id === id ? { ...p, status } : p)));
     await fetch("/api/pendencias", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -867,6 +918,50 @@ export function PendenciasView({
             placeholder="Descrição detalhada..."
             className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
           />
+
+          {/* Vincular mais pessoas + Pendência pública */}
+          <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-[#0F294A] mr-1">
+                Vincular mais pessoas:
+              </span>
+              {tecnicos
+                .filter((t) => String(t.id) !== responsavelId)
+                .map((t) => {
+                  const sel = participanteIds.includes(t.id);
+                  return (
+                    <button
+                      type="button"
+                      key={t.id}
+                      onClick={() =>
+                        setParticipanteIds((prev) =>
+                          prev.includes(t.id)
+                            ? prev.filter((x) => x !== t.id)
+                            : [...prev, t.id]
+                        )
+                      }
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                        sel
+                          ? "bg-[#0284C7] text-white border-[#0284C7]"
+                          : "bg-white text-slate-700 border-slate-200"
+                      }`}
+                    >
+                      {t.nome}
+                    </button>
+                  );
+                })}
+            </div>
+            <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={publica}
+                onChange={(e) => setPublica(e.target.checked)}
+              />
+              <Globe className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Deixar pendência pública para toda a equipe visualizar</span>
+            </label>
+          </div>
+
           <div className="flex justify-end gap-2">
             <button
               type="button"
@@ -906,13 +1001,29 @@ export function PendenciasView({
                       {isOverdue(p) && (
                         <AlertTriangle className="w-3.5 h-3.5 text-red-600 shrink-0" />
                       )}
-                      {p.titulo}
+                      <button
+                        onClick={() => openTimeline(p)}
+                        className="hover:text-[#0284C7] text-left"
+                      >
+                        {p.titulo}
+                      </button>
+                      {p.publica && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">
+                          Pública
+                        </span>
+                      )}
                     </div>
                     {p.numero_chamado && (
                       <div className="text-[11px] text-slate-500">
                         Chamado Fiorilli: #{p.numero_chamado}
                       </div>
                     )}
+                    <button
+                      onClick={() => openTimeline(p)}
+                      className="text-[10.5px] text-[#0284C7] hover:underline mt-0.5 inline-flex items-center gap-1"
+                    >
+                      <History className="w-3 h-3" /> Linha do tempo ({p.total_eventos ?? 0})
+                    </button>
                   </td>
                   <td className="px-3 py-2.5">
                     {p.cliente_nome || "Interna"}{" "}
@@ -954,33 +1065,130 @@ export function PendenciasView({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 overflow-x-auto">
-          {["ABERTA", "EM_ANDAMENTO", "AGUARDANDO_CLIENTE", "CONCLUIDA"].map((col) => (
-            <div
-              key={col}
-              className="bg-slate-100/80 rounded-xl border border-slate-200 p-3 space-y-2 min-h-[300px]"
-            >
-              <h3 className="text-xs font-bold text-[#0F294A] uppercase">
-                {col.replace(/_/g, " ")} ({items.filter((i) => i.status === col).length})
-              </h3>
-              {items
-                .filter((i) => i.status === col)
-                .map((p) => (
+          {["ABERTA", "EM_ANDAMENTO", "AGUARDANDO_CLIENTE", "CONCLUIDA"].map((col) => {
+            const colItems = items.filter((i) => i.status === col);
+            const isOver = dragOverCol === col;
+            return (
+              <div
+                key={col}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = "move";
+                  if (dragOverCol !== col) setDragOverCol(col);
+                }}
+                onDragLeave={() => {
+                  if (dragOverCol === col) setDragOverCol(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const id = Number(e.dataTransfer.getData("text/plain")) || draggingId;
+                  setDragOverCol(null);
+                  setDraggingId(null);
+                  if (id) updateStatus(id, col);
+                }}
+                className={`rounded-xl border p-3 space-y-2 min-h-[340px] transition-all ${
+                  isOver
+                    ? "bg-sky-50 border-sky-400 ring-2 ring-sky-300"
+                    : "bg-slate-100/80 border-slate-200"
+                }`}
+              >
+                <h3 className="text-xs font-bold text-[#0F294A] uppercase">
+                  {col.replace(/_/g, " ")} ({colItems.length})
+                </h3>
+                {colItems.map((p) => (
                   <div
                     key={p.id}
-                    className="bg-white rounded-lg border border-slate-200 p-3 space-y-1.5 shadow-sm text-xs"
+                    draggable
+                    onDragStart={(e) => {
+                      setDraggingId(p.id);
+                      e.dataTransfer.setData("text/plain", String(p.id));
+                      e.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragEnd={() => {
+                      setDraggingId(null);
+                      setDragOverCol(null);
+                    }}
+                    className={`bg-white rounded-lg border border-slate-200 p-3 space-y-1.5 shadow-sm text-xs cursor-grab active:cursor-grabbing ${
+                      draggingId === p.id ? "opacity-40" : ""
+                    }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <PriorityBadge p={p.prioridade} />
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center gap-1">
+                        <GripVertical className="w-3.5 h-3.5 text-slate-300" />
+                        <PriorityBadge p={p.prioridade} />
+                        {p.publica && (
+                          <Globe className="w-3 h-3 text-emerald-600" />
+                        )}
+                      </div>
                       <span className="text-[10px] text-slate-500">{formatDateBR(p.prazo)}</span>
                     </div>
-                    <p className="font-bold text-slate-900">{p.titulo}</p>
+                    <button
+                      onClick={() => openTimeline(p)}
+                      className="font-bold text-slate-900 hover:text-[#0284C7] text-left block w-full"
+                    >
+                      {p.titulo}
+                    </button>
                     <p className="text-[11px] text-slate-500">
                       {p.cliente_nome || "Interna"} • {p.responsavel_nome || "Sem resp."}
                     </p>
                   </div>
                 ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Modal de Linha do Tempo da Pendência */}
+      {timelineTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="bg-[#0F294A] text-white px-5 py-3.5 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold flex items-center gap-1.5">
+                  <History className="w-4 h-4 text-sky-300" /> Linha do Tempo
+                </h3>
+                <p className="text-[11px] text-slate-300 truncate max-w-sm">
+                  {timelineTarget.titulo}
+                </p>
+              </div>
+              <button onClick={() => setTimelineTarget(null)}>
+                <X className="w-5 h-5" />
+              </button>
             </div>
-          ))}
+            <div className="p-4 flex-1 overflow-y-auto space-y-2.5 bg-slate-50/70">
+              {timelineEvents.length === 0 ? (
+                <p className="text-xs text-slate-400 text-center py-6">
+                  Nenhum evento registrado ainda.
+                </p>
+              ) : (
+                timelineEvents.map((ev) => (
+                  <div key={ev.id} className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs">
+                    <div className="flex justify-between text-[10px] mb-1">
+                      <span className="font-bold text-[#0F294A]">{ev.usuario_nome}</span>
+                      <span className="text-slate-400">{formatDateTimeBR(ev.criado_em)}</span>
+                    </div>
+                    <p className="text-slate-700 whitespace-pre-wrap">{ev.mensagem}</p>
+                  </div>
+                ))
+              )}
+            </div>
+            <form onSubmit={postTimeline} className="p-3 border-t border-slate-200 flex gap-2 bg-white">
+              <input
+                value={timelineMsg}
+                onChange={(e) => setTimelineMsg(e.target.value)}
+                placeholder="Registrar atualização na linha do tempo..."
+                className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+              />
+              <button
+                type="submit"
+                disabled={!timelineMsg.trim()}
+                className="px-3.5 py-1.5 bg-[#0284C7] text-white rounded-lg text-xs font-semibold flex items-center gap-1 disabled:opacity-50"
+              >
+                <Send className="w-3.5 h-3.5" /> Enviar
+              </button>
+            </form>
+          </div>
         </div>
       )}
     </div>

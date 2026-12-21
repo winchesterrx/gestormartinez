@@ -116,8 +116,10 @@ export function AppShell() {
   const [notifs, setNotifs] = useState<{
     total: number;
     urgentes: number;
+    pessoaisNaoLidas?: number;
     notificacoes: {
       id: string;
+      dbId?: number;
       categoria: string;
       severidade: "URGENTE" | "ALERTA" | "INFO";
       titulo: string;
@@ -125,12 +127,25 @@ export function AppShell() {
       dataRef: string | null;
       targetView: ActiveView;
     }[];
-  }>({ total: 0, urgentes: 0, notificacoes: [] });
+  }>({ total: 0, urgentes: 0, pessoaisNaoLidas: 0, notificacoes: [] });
 
   async function loadNotifs() {
     try {
       const res = await fetch("/api/notificacoes");
       if (res.ok) setNotifs(await res.json());
+    } catch {
+      // ignora
+    }
+  }
+
+  async function markNotifRead(dbId?: number, all = false) {
+    try {
+      await fetch("/api/notificacoes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(all ? { marcarTodas: true } : { dbId }),
+      });
+      loadNotifs();
     } catch {
       // ignora
     }
@@ -655,16 +670,26 @@ export function AppShell() {
 
               {showNotif && (
                 <div className="absolute right-0 top-12 z-50 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
-                  <div className="px-4 py-3 bg-[#0F294A] text-white flex items-center justify-between">
+                  <div className="px-4 py-3 bg-[#0F294A] text-white flex items-center justify-between gap-2">
                     <div>
-                      <p className="text-xs font-bold">Painel de Alertas do Suporte</p>
+                      <p className="text-xs font-bold">Notificações e Alertas</p>
                       <p className="text-[10px] text-slate-300">
-                        Pendências, bases de teste, retornos e acessos
+                        Viagens, pendências atribuídas, bases e retornos
                       </p>
                     </div>
-                    <button onClick={() => setShowNotif(false)}>
-                      <X className="w-4 h-4" />
-                    </button>
+                    <div className="flex items-center gap-2">
+                      {(notifs.pessoaisNaoLidas || 0) > 0 && (
+                        <button
+                          onClick={() => markNotifRead(undefined, true)}
+                          className="text-[10px] font-semibold px-2 py-1 rounded bg-white/15 hover:bg-white/25 text-sky-200"
+                        >
+                          Limpar lidas
+                        </button>
+                      )}
+                      <button onClick={() => setShowNotif(false)}>
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                   <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
                     {notifs.notificacoes.length === 0 ? (
@@ -672,35 +697,50 @@ export function AppShell() {
                         Tudo em dia! Nenhum alerta pendente no momento.
                       </div>
                     ) : (
-                      notifs.notificacoes.map((n) => (
-                        <button
-                          key={n.id}
-                          onClick={() => {
-                            setShowNotif(false);
-                            setView(n.targetView);
-                          }}
-                          className="w-full text-left px-4 py-3 hover:bg-slate-50 flex items-start gap-2.5 transition-colors"
-                        >
-                          <AlertTriangle
-                            className={`w-4 h-4 shrink-0 mt-0.5 ${
-                              n.severidade === "URGENTE"
-                                ? "text-red-600"
-                                : n.severidade === "ALERTA"
-                                  ? "text-amber-500"
-                                  : "text-sky-500"
+                      notifs.notificacoes.map((n) => {
+                        const isPersonal = n.categoria === "PESSOAL";
+                        return (
+                          <button
+                            key={n.id}
+                            onClick={() => {
+                              if (n.dbId) markNotifRead(n.dbId, false);
+                              setShowNotif(false);
+                              setView(n.targetView);
+                            }}
+                            className={`w-full text-left px-4 py-3 hover:bg-slate-50 flex items-start gap-2.5 transition-colors ${
+                              isPersonal ? "bg-sky-50/50" : ""
                             }`}
-                          />
-                          <div className="min-w-0 flex-1">
-                            <p className="text-xs font-bold text-slate-900 leading-snug">
-                              {n.titulo}
-                            </p>
-                            <p className="text-[11px] text-slate-500 mt-0.5">
-                              {n.detalhe}
-                              {n.dataRef ? ` • ${formatDateBR(n.dataRef)}` : ""}
-                            </p>
-                          </div>
-                        </button>
-                      ))
+                          >
+                            <AlertTriangle
+                              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                                n.severidade === "URGENTE"
+                                  ? "text-red-600"
+                                  : isPersonal
+                                    ? "text-[#0284C7]"
+                                    : n.severidade === "ALERTA"
+                                      ? "text-amber-500"
+                                      : "text-sky-500"
+                              }`}
+                            />
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                {isPersonal && (
+                                  <span className="px-1.5 py-0.2 rounded bg-[#0284C7] text-white text-[9px] font-bold uppercase">
+                                    Nova
+                                  </span>
+                                )}
+                                <p className="text-xs font-bold text-slate-900 leading-snug truncate">
+                                  {n.titulo}
+                                </p>
+                              </div>
+                              <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                                {n.detalhe}
+                                {n.dataRef ? ` • ${formatDateBR(n.dataRef)}` : ""}
+                              </p>
+                            </div>
+                          </button>
+                        );
+                      })
                     )}
                   </div>
                 </div>

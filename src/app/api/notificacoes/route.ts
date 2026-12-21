@@ -1,10 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/security/auth";
-import { query } from "@/lib/db/pool";
+import { query, execute } from "@/lib/db/pool";
 
 export interface NotificacaoItem {
   id: string;
-  categoria: "PENDENCIA" | "BASE_TESTE" | "VISITA_RETORNO" | "ACESSO";
+  dbId?: number;
+  categoria: "PESSOAL" | "PENDENCIA" | "BASE_TESTE" | "VISITA_RETORNO" | "ACESSO";
   severidade: "URGENTE" | "ALERTA" | "INFO";
   titulo: string;
   detalhe: string;
@@ -17,16 +18,37 @@ export async function GET() {
   if (auth.error) return auth.error;
 
   try {
-    const [pendencias, bases, retornos, acessos] = await Promise.all([
+    const [pessoais, pendencias, bases, retornos, acessos] = await Promise.all([
+      query<{
+        id: number;
+        tipo: string;
+        titulo: string;
+        mensagem: string | null;
+        target_view: string;
+        criado_por_nome: string | null;
+        criado_em: string;
+      }>(
+        `SELECT id, tipo, titulo, mensagem, target_view, criado_por_nome, criado_em
+         FROM notificacoes_usuario
+         WHERE lida = 0
+           AND (usuario_id = ? OR (? IS NOT NULL AND tecnico_id = ?))
+         ORDER BY criado_em DESC
+         LIMIT 30`,
+        [auth.user.id, auth.user.tecnicoId, auth.user.tecnicoId]
+      ),
       query<{
         id: number;
         titulo: string;
         prazo: string;
         prioridade: string;
+        responsavel_id: number | null;
+        publica: number;
+        participantes_json: string | null;
         cliente_nome: string | null;
         responsavel_nome: string | null;
       }>(`
-        SELECT p.id, p.titulo, p.prazo, p.prioridade, e.nome AS cliente_nome, t.nome AS responsavel_nome
+        SELECT p.id, p.titulo, p.prazo, p.prioridade, p.responsavel_id, p.publica, p.participantes_json,
+               e.nome AS cliente_nome, t.nome AS responsavel_nome
         FROM pendencias p
         LEFT JOIN clientes c ON c.id = p.cliente_id
         LEFT JOIN entidades e ON e.id = c.entidade_id
@@ -91,9 +113,34 @@ export async function GET() {
     ]);
 
     const todayStr = new Date().toISOString().slice(0, 10);
+    const isLeaderOrAdmin = auth.user.perfil === "ADMIN" || auth.user.perfil === "LIDER";
     const items: NotificacaoItem[] = [];
 
+    // 1. Notificações pessoais (nova viagem / pendência atribuída / comentário)
+    for (const n of pessoais) {
+      items.push({
+        id: `usr-${n.id}`,
+        dbId: n.id,
+        categoria: "PESSOAL",
+        severidade: n.tipo.includes("VIAGEM") ? "URGENTE" : "ALERTA",
+        titulo: n.titulo,
+        detalhe: n.mensagem || (n.criado_por_nome ? `Por ${n.criado_por_nome}` : "Notificação"),
+        dataRef: String(n.criado_em).slice(0, 10),
+        targetView: (n.target_view as NotificacaoItem["targetView"]) || "agenda",
+      });
+    }
+
+    // 2. Pendências vencidas / vencendo (respeitando visibilidade do técnico!)
     for (const p of pendencias) {
+      if (!isLeaderOrAdmin) {
+        const isMine =
+          Boolean(p.publica) ||
+          (auth.user.tecnicoId && p.responsavel_id === auth.user.tecnicoId) ||
+          (auth.user.tecnicoId &&
+            p.participantes_json &&
+            p.participantes_json.includes(`"id":${auth.user.tecnicoId}`));
+        if (!isMine) continue;
+      }
       const prazoStr = String(p.prazo).slice(0, 10);
       const vencida = prazoStr < todayStr;
       items.push({
@@ -146,11 +193,37 @@ export async function GET() {
 
     return NextResponse.json({
       total: items.length,
+      pessoaisNaoLidas: pessoais.length,
       urgentes: items.filter((i) => i.severidade === "URGENTE").length,
       notificacoes: items,
     });
   } catch (err) {
     console.error("[NOTIFICACOES]", err);
-    return NextResponse.json({ total: 0, urgentes: 0, notificacoes: [] });
+    return NextResponse.json({ total: 0, pessoaisNaoLidas: 0, urgentes: 0, notificacoes: [] });
   }
+}
+
+export async function PATCH(req: NextRequest) {
+  const auth = await requireAuth();
+  if (auth.error) return auth.error;
+
+  const body = await req.json();
+  if (body.marcarTodas) {
+    await execute(
+      `UPDATE notificacoes_usuario SET lida = 1
+       WHERE usuario_id = ? OR (? IS NOT NULL AND tecnico_id = ?)`,
+      [auth.user.id, auth.user.tecnicoId, auth.user.tecnicoId]
+    );
+    return NextResponse.json({ ok: true });
+  }
+
+  const dbId = Number(body.dbId);
+  if (dbId) {
+    await execute(
+      `UPDATE notificacoes_usuario SET lida = 1
+       WHERE id = ? AND (usuario_id = ? OR (? IS NOT NULL AND tecnico_id = ?))`,
+      [dbId, auth.user.id, auth.user.tecnicoId, auth.user.tecnicoId]
+    );
+  }
+  return NextResponse.json({ ok: true });
 }

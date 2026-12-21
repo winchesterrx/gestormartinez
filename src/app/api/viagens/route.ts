@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireAuth } from "@/lib/security/auth";
 import { query, execute } from "@/lib/db/pool";
 import { logAudit } from "@/lib/audit";
+import { notifyTecnicos } from "@/lib/notifications";
 
 const paradaSchema = z.object({
   cliente_id: z.number().int().positive(),
@@ -183,6 +184,22 @@ export async function POST(req: NextRequest) {
       .join(" + ")}`,
   });
 
+  const paradasResumo = d.paradas
+    .map((p) => `${p.cliente_nome} (${p.sistema_sigla})`)
+    .join(" + ");
+  await notifyTecnicos({
+    tecnicoIds: equipeUnica.map((m) => m.id),
+    excludeUsuarioId: auth.user.id,
+    tipo: "NOVA_VIAGEM",
+    titulo: `Viagem agendada: ${d.titulo.trim()}`,
+    mensagem: `${auth.user.nome} escalou você para ${d.data_saida}${
+      d.horario_saida ? ` às ${d.horario_saida}` : ""
+    }${veicDisplay ? ` • Carro: ${veicDisplay}` : ""} • Roteiro: ${paradasResumo}`,
+    referenciaId: res.insertId,
+    targetView: "agenda",
+    criadoPorNome: auth.user.nome,
+  });
+
   return NextResponse.json({ ok: true, id: res.insertId }, { status: 201 });
 }
 
@@ -238,6 +255,20 @@ export async function PATCH(req: NextRequest) {
       registroId: id,
       valorNovo: body.titulo || body.status || "Viagem atualizada",
     });
+
+    if (Array.isArray(body.paradas) && body.paradas.length > 0) {
+      const equipeUnica = collectUniqueTeam(body.paradas);
+      await notifyTecnicos({
+        tecnicoIds: equipeUnica.map((m) => m.id),
+        excludeUsuarioId: auth.user.id,
+        tipo: "VIAGEM_ATUALIZADA",
+        titulo: `Viagem atualizada: ${body.titulo || `#${id}`}`,
+        mensagem: `${auth.user.nome} atualizou os detalhes/encaixes da viagem (${body.data_saida || "confira na agenda"}).`,
+        referenciaId: id,
+        targetView: "agenda",
+        criadoPorNome: auth.user.nome,
+      });
+    }
   }
 
   return NextResponse.json({ ok: true });
