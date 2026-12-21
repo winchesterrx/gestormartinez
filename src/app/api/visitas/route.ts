@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuth } from "@/lib/security/auth";
-import { query, execute } from "@/lib/db/pool";
+import { query, queryOne, execute } from "@/lib/db/pool";
 import { logAudit } from "@/lib/audit";
+import { notifyTecnicos } from "@/lib/notifications";
+import { sendViagemEmailToTeam } from "@/lib/mailer";
 
 export async function GET() {
   const auth = await requireAuth();
@@ -52,6 +54,8 @@ export async function POST(req: NextRequest) {
     );
   }
   const d = parsed.data;
+  const targetTecId = d.tecnico_id || auth.user.tecnicoId || null;
+
   const res = await execute(
     `INSERT INTO visitas_treinamentos
       (cliente_id, sistema_id, tecnico_id, tipo_atividade, modalidade, data_atividade,
@@ -61,7 +65,7 @@ export async function POST(req: NextRequest) {
     [
       d.cliente_id,
       d.sistema_id || null,
-      d.tecnico_id || auth.user.tecnicoId || null,
+      targetTecId,
       d.tipo_atividade,
       d.modalidade,
       d.data_atividade,
@@ -74,6 +78,55 @@ export async function POST(req: NextRequest) {
       d.proximo_acompanhamento || null,
     ]
   );
+
+  // Busca dados do cliente e técnico para notificação e envio de e-mail ao Webmail
+  if (targetTecId) {
+    const cli = await queryOne<{ nome: string; sigla: string }>(
+      `SELECT e.nome, s.sigla FROM clientes c
+       JOIN entidades e ON e.id = c.entidade_id
+       JOIN sistemas s ON s.id = c.sistema_id
+       WHERE c.id = ?`,
+      [d.cliente_id]
+    );
+    const tec = await queryOne<{ id: number; nome: string }>(
+      "SELECT id, nome FROM tecnicos WHERE id = ?",
+      [targetTecId]
+    );
+
+    const cliNome = cli?.nome || `Cliente #${d.cliente_id}`;
+    const sig = cli?.sigla || "SIS";
+    const tituloAtiv = `${d.tipo_atividade.replace(/_/g, " ")} (${d.modalidade}) — ${cliNome}`;
+
+    await notifyTecnicos({
+      tecnicoIds: [targetTecId],
+      excludeUsuarioId: auth.user.id,
+      tipo: "NOVA_VIAGEM",
+      titulo: tituloAtiv,
+      mensagem: `${auth.user.nome} registrou atividade para ${d.data_atividade}: ${d.descricao.trim().slice(0, 140)}`,
+      referenciaId: res.insertId,
+      targetView: "visitas",
+      criadoPorNome: auth.user.nome,
+    });
+
+    await sendViagemEmailToTeam({
+      tecnicoIds: [targetTecId],
+      titulo: tituloAtiv,
+      dataSaida: d.data_atividade,
+      dataRetorno: d.proximo_acompanhamento || null,
+      veiculo: d.modalidade,
+      paradas: [
+        {
+          cliente_nome: cliNome,
+          sistema_sigla: sig,
+          tecnicos: tec ? [tec] : [{ id: targetTecId, nome: "Técnico" }],
+          orientacoes: d.modulos_envolvidos ? `Módulos: ${d.modulos_envolvidos}` : null,
+        },
+      ],
+      orientacoes: d.descricao.trim(),
+      criadoPorNome: auth.user.nome,
+      isUpdate: false,
+    });
+  }
 
   await logAudit({
     usuarioId: auth.user.id,
