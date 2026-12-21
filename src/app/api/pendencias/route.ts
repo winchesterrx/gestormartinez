@@ -4,6 +4,7 @@ import { requireAuth } from "@/lib/security/auth";
 import { query, queryOne, execute } from "@/lib/db/pool";
 import { logAudit } from "@/lib/audit";
 import { notifyTecnicos } from "@/lib/notifications";
+import { sendPendenciaEmailToTeam } from "@/lib/mailer";
 
 interface RawPendencia {
   id: number;
@@ -204,6 +205,31 @@ export async function POST(req: NextRequest) {
     criadoPorNome: auth.user.nome,
   });
 
+  // Dispara e-mail automático para o Webmail vinculado de cada técnico na pendência
+  let cliInfo: { nome: string; sigla: string } | null = null;
+  if (d.cliente_id) {
+    cliInfo = await queryOne<{ nome: string; sigla: string }>(
+      `SELECT e.nome, s.sigla FROM clientes c
+       JOIN entidades e ON e.id = c.entidade_id
+       JOIN sistemas s ON s.id = c.sistema_id
+       WHERE c.id = ?`,
+      [d.cliente_id]
+    );
+  }
+  await sendPendenciaEmailToTeam({
+    tecnicoIds: targetTecIds,
+    titulo: d.titulo.trim(),
+    descricao: d.descricao || null,
+    prioridade: d.prioridade,
+    status: d.status,
+    prazo: d.prazo || null,
+    clienteNome: cliInfo?.nome || null,
+    sistemaSigla: cliInfo?.sigla || null,
+    numeroChamado: d.numero_chamado || null,
+    criadoPorNome: auth.user.nome,
+    isUpdate: false,
+  });
+
   await logAudit({
     usuarioId: auth.user.id,
     usuarioNome: auth.user.nome,
@@ -307,6 +333,18 @@ export async function PATCH(req: NextRequest) {
         referenciaId: id,
         targetView: "agenda",
         criadoPorNome: auth.user.nome,
+      });
+
+      await sendPendenciaEmailToTeam({
+        tecnicoIds: targetTecIds,
+        titulo: body.titulo || current.titulo,
+        descricao: body.descricao !== undefined ? body.descricao : current.descricao,
+        prioridade: body.prioridade || current.prioridade,
+        status: String(body.status),
+        prazo: body.prazo !== undefined ? body.prazo : current.prazo,
+        numeroChamado: body.numero_chamado !== undefined ? body.numero_chamado : current.numero_chamado,
+        criadoPorNome: auth.user.nome,
+        isUpdate: true,
       });
     }
 

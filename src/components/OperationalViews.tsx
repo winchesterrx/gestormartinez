@@ -83,8 +83,9 @@ export function EquipeView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Modal para criar ou editar acesso/senha/permissões de um técnico já existente
+  // Modal para criar ou editar acesso/senha/permissões/e-mail de um técnico já existente
   const [accessTarget, setAccessTarget] = useState<TecnicoItem | null>(null);
+  const [edEmail, setEdEmail] = useState("");
   const [edLogin, setEdLogin] = useState("");
   const [edSenha, setEdSenha] = useState("");
   const [edPerfil, setEdPerfil] = useState<Perfil>("TECNICO");
@@ -108,6 +109,7 @@ export function EquipeView({
 
   function openAccessModal(t: TecnicoItem) {
     setAccessTarget(t);
+    setEdEmail(t.email || "");
     setEdLogin(t.usuario_login || suggestLogin(t.nome));
     setEdSenha("");
     const p = (t.usuario_perfil as Perfil) || "TECNICO";
@@ -154,6 +156,18 @@ export function EquipeView({
     setEdError(null);
     setEdSaving(true);
     try {
+      // Atualiza o e-mail corporativo vinculado ao técnico (para receber viagens e pendências)
+      const resTec = await fetch("/api/tecnicos", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: accessTarget.id, email: edEmail.trim() || null }),
+      });
+      if (!resTec.ok) {
+        const dt = await resTec.json();
+        setEdError(dt.error || "Erro ao salvar e-mail do técnico.");
+        return;
+      }
+
       if (accessTarget.usuario_id) {
         // Editar usuário existente (perfil, permissões e senha opcional)
         const res = await fetch(`/api/usuarios/${accessTarget.usuario_id}`, {
@@ -182,7 +196,7 @@ export function EquipeView({
           body: JSON.stringify({
             tecnico_id: accessTarget.id,
             nome: accessTarget.nome,
-            email: accessTarget.email || null,
+            email: edEmail.trim() || null,
             login: edLogin,
             senha: edSenha,
             perfil: edPerfil,
@@ -306,6 +320,14 @@ export function EquipeView({
                       Este técnico ainda não tem usuário e senha para entrar na Central.
                     </p>
                   )}
+                  <p className="text-[11px] text-slate-600">
+                    <strong>E-mail:</strong>{" "}
+                    {t.email ? (
+                      <span className="font-mono text-[#0284C7]">{t.email}</span>
+                    ) : (
+                      <span className="text-amber-600 font-medium">Não vinculado</span>
+                    )}
+                  </p>
                   <p className="text-[11px] text-slate-500">
                     Sistemas: {t.sistemas_atendidos || "SIS, SIE, SAS, SBB"}
                   </p>
@@ -449,7 +471,20 @@ export function EquipeView({
                 <h4 className="text-xs font-bold text-[#0F294A] uppercase flex items-center gap-1.5">
                   <Lock className="w-3.5 h-3.5 text-[#0284C7]" /> Credenciais e Nível de Acesso
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  E-mail Corporativo (Webmail para receber viagens e pendências)
+                </label>
+                <input
+                  type="email"
+                  value={edEmail}
+                  onChange={(e) => setEdEmail(e.target.value)}
+                  placeholder="ex.: gabrielsantos@martinez.inf.br"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
                       Login de Acesso *
@@ -578,6 +613,19 @@ export function EquipeView({
                   {edError}
                 </div>
               )}
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  E-mail Corporativo (Webmail para receber viagens e pendências)
+                </label>
+                <input
+                  type="email"
+                  value={edEmail}
+                  onChange={(e) => setEdEmail(e.target.value)}
+                  placeholder="ex.: gabrielsantos@martinez.inf.br"
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>

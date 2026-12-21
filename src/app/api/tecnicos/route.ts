@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAuth } from "@/lib/security/auth";
-import { query, withTransaction } from "@/lib/db/pool";
+import { query, execute, withTransaction } from "@/lib/db/pool";
 import { hashPassword } from "@/lib/security/crypto";
 import { defaultPermissionsForRole } from "@/lib/security/permissions";
 import { logAudit } from "@/lib/audit";
@@ -173,4 +173,58 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+export async function PATCH(req: NextRequest) {
+  const auth = await requireAuth("gerenciar_usuarios");
+  if (auth.error) return auth.error;
+
+  const body = await req.json();
+  const id = Number(body.id);
+  if (!id) return NextResponse.json({ error: "ID do técnico obrigatório." }, { status: 400 });
+
+  const emailClean =
+    body.email !== undefined
+      ? String(body.email || "").trim().toLowerCase() || null
+      : undefined;
+
+  if (emailClean && !emailClean.includes("@")) {
+    return NextResponse.json({ error: "Informe um e-mail válido." }, { status: 400 });
+  }
+
+  const fields: string[] = [];
+  const params: unknown[] = [];
+  if (emailClean !== undefined) {
+    fields.push("email = ?");
+    params.push(emailClean);
+  }
+  if (body.cargo !== undefined) {
+    fields.push("cargo = ?");
+    params.push(String(body.cargo || "").trim() || null);
+  }
+  if (body.sistemas_atendidos !== undefined) {
+    fields.push("sistemas_atendidos = ?");
+    params.push(String(body.sistemas_atendidos || "").trim() || null);
+  }
+
+  if (fields.length > 0) {
+    params.push(id);
+    await execute(`UPDATE tecnicos SET ${fields.join(", ")} WHERE id = ?`, params);
+  }
+
+  // Sincroniza o mesmo e-mail na conta de usuário vinculada ao técnico
+  if (emailClean !== undefined) {
+    await execute("UPDATE usuarios SET email = ? WHERE tecnico_id = ?", [emailClean, id]);
+  }
+
+  await logAudit({
+    usuarioId: auth.user.id,
+    usuarioNome: auth.user.nome,
+    operacao: "ALTERACAO_TECNICO",
+    entidade: "TECNICOS",
+    registroId: id,
+    valorNovo: emailClean !== undefined ? `E-mail: ${emailClean || "removido"}` : "Dados atualizados",
+  });
+
+  return NextResponse.json({ ok: true });
 }
