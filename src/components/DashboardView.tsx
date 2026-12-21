@@ -405,37 +405,66 @@ export function DashboardView({
           <h2 className="text-xs font-bold text-[#0F294A] uppercase tracking-wider">
             Equipe Técnica
           </h2>
-          <button
-            onClick={() => onNavigate("equipe")}
-            className="text-xs font-semibold text-[#0284C7] hover:underline"
-          >
-            Gerenciar equipe
-          </button>
+          {(user.perfil === "ADMIN" || user.permissoes.gerenciar_usuarios) && (
+            <button
+              onClick={() => onNavigate("equipe")}
+              className="text-xs font-semibold text-[#0284C7] hover:underline"
+            >
+              Gerenciar equipe
+            </button>
+          )}
         </div>
         <div className="flex flex-wrap gap-2.5">
-          {data.tecnicos.map((tec) => (
-            <button
-              key={tec.id}
-              onClick={() => onSelectTecnico(tec.id)}
-              className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 transition-colors text-left"
-            >
-              <span className="w-7 h-7 rounded-full bg-[#0F294A] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
-                {tec.nome
-                  .split(" ")
-                  .map((p) => p[0])
-                  .slice(0, 2)
-                  .join("")}
-              </span>
-              <div>
-                <p className="text-xs font-bold text-slate-800 leading-tight">
-                  {tec.nome}
-                </p>
-                <p className="text-[10px] text-slate-500">
-                  {tec.total_clientes ?? 0} clientes • {tec.pendencias_abertas ?? 0} pend.
-                </p>
-              </div>
-            </button>
-          ))}
+          {data.tecnicos.map((tec) => {
+            const canClick =
+              user.perfil === "ADMIN" ||
+              user.perfil === "LIDER" ||
+              tec.id === user.tecnicoId;
+            const inner = (
+              <>
+                <span className="w-7 h-7 rounded-full bg-[#0F294A] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                  {tec.nome
+                    .split(" ")
+                    .map((p) => p[0])
+                    .slice(0, 2)
+                    .join("")}
+                </span>
+                <div>
+                  <p className="text-xs font-bold text-slate-800 leading-tight">
+                    {tec.nome}
+                  </p>
+                  <p className="text-[10px] text-slate-500">
+                    {tec.pendencias_abertas ?? 0} pend.
+                  </p>
+                </div>
+              </>
+            );
+
+            if (!canClick) {
+              return (
+                <div
+                  key={tec.id}
+                  className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-left select-none"
+                >
+                  {inner}
+                </div>
+              );
+            }
+
+            return (
+              <button
+                key={tec.id}
+                onClick={() =>
+                  tec.id === user.tecnicoId && user.perfil !== "ADMIN" && user.perfil !== "LIDER"
+                    ? onNavigate("agenda")
+                    : onSelectTecnico(tec.id)
+                }
+                className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 transition-colors text-left"
+              >
+                {inner}
+              </button>
+            );
+          })}
         </div>
       </section>
 
