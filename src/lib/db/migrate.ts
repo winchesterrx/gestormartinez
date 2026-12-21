@@ -657,6 +657,22 @@ export async function runMigrations(externalConn?: mysql.Connection) {
       }
     }
 
+    const kbCols: [string, string][] = [
+      ["tipo_registro", "ENUM('ARTIGO','ORIENTACAO') NOT NULL DEFAULT 'ARTIGO'"],
+      ["passos_json", "LONGTEXT NULL"],
+    ];
+    for (const [col, def] of kbCols) {
+      const [colRows] = await conn.execute(
+        `SELECT COUNT(*) AS cnt FROM INFORMATION_SCHEMA.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'base_conhecimento' AND COLUMN_NAME = ?`,
+        [col]
+      );
+      const exists = Number((colRows as { cnt: number }[])[0]?.cnt || 0) > 0;
+      if (!exists) {
+        await conn.execute(`ALTER TABLE base_conhecimento ADD COLUMN ${col} ${def}`);
+      }
+    }
+
     // Seed Sistemas
     for (const s of INITIAL_SISTEMAS) {
       await conn.execute(

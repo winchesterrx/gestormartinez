@@ -23,6 +23,12 @@ import {
   GripVertical,
   History,
   Send,
+  ListChecks,
+  Image as ImageIcon,
+  Upload,
+  Edit3,
+  Search,
+  ChevronRight,
 } from "lucide-react";
 import type { ClienteRow, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR, formatDateTimeBR, normalizeText } from "@/lib/utils";
@@ -1422,32 +1428,62 @@ export function VisitasView({ tecnicos }: { tecnicos: TecnicoItem[] }) {
   );
 }
 
-/* ==================== BASE DE CONHECIMENTO ==================== */
-export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
-  const [artigos, setArtigos] = useState<
-    {
-      id: number;
-      titulo: string;
-      categoria: string;
-      sistema_sigla: string | null;
-      problema: string | null;
-      solucao: string;
-      comandos_sql: string | null;
-      sql_destrutivo: number;
-      autor_nome: string | null;
-      atualizado_em: string;
-    }[]
-  >([]);
-  const [fSys, setFSys] = useState("TODOS");
-  const [showForm, setShowForm] = useState(false);
-  const [copiedId, setCopiedId] = useState<number | null>(null);
+/* ==================== BASE DE CONHECIMENTO (ORIENTAÇÕES PASSO A PASSO + ARTIGOS/SQL) ==================== */
+interface KbPasso {
+  texto: string;
+  imagem_url?: string | null;
+}
 
+interface KbItem {
+  id: number;
+  sistema_id: number | null;
+  tipo_registro?: "ARTIGO" | "ORIENTACAO";
+  titulo: string;
+  resumo: string | null;
+  categoria: string;
+  sistema_sigla: string | null;
+  problema: string | null;
+  solucao: string;
+  passos?: KbPasso[];
+  comandos_sql: string | null;
+  sql_destrutivo: number;
+  autor_nome: string | null;
+  atualizado_em: string;
+}
+
+export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
+  const [artigos, setArtigos] = useState<KbItem[]>([]);
+  const [tab, setTab] = useState<"ORIENTACAO" | "ARTIGO">("ORIENTACAO");
+  const [fSys, setFSys] = useState("TODOS");
+  const [busca, setBusca] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Campos comuns
   const [titulo, setTitulo] = useState("");
   const [sistemaId, setSistemaId] = useState("");
-  const [categoria, setCategoria] = useState("PROCEDIMENTO");
+  const [categoria, setCategoria] = useState("Farmácia");
+  const [resumo, setResumo] = useState("");
+
+  // Campos de Artigo / SQL
   const [problema, setProblema] = useState("");
   const [solucao, setSolucao] = useState("");
   const [sql, setSql] = useState("");
+
+  // Campos de Orientação Passo a Passo (cada passo com texto + imagem/print opcional!)
+  const [passos, setPassos] = useState<KbPasso[]>([
+    { texto: "", imagem_url: null },
+    { texto: "", imagem_url: null },
+    { texto: "", imagem_url: null },
+  ]);
+
+  // Modal de Leitura Interativa da Orientação + Lightbox de imagem
+  const [readingItem, setReadingItem] = useState<KbItem | null>(null);
+  const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
+  const [zoomImg, setZoomImg] = useState<string | null>(null);
 
   async function load() {
     const res = await fetch(`/api/conhecimento?sistema=${fSys}`);
@@ -1459,72 +1495,266 @@ export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fSys]);
 
-  async function handleCreate(e: React.FormEvent) {
+  function openNewForm(targetTab: "ORIENTACAO" | "ARTIGO") {
+    setTab(targetTab);
+    setEditingId(null);
+    setTitulo("");
+    setSistemaId("");
+    setCategoria(targetTab === "ORIENTACAO" ? "" : "PROCEDIMENTO");
+    setResumo("");
+    setProblema("");
+    setSolucao("");
+    setSql("");
+    setPassos([
+      { texto: "", imagem_url: null },
+      { texto: "", imagem_url: null },
+      { texto: "", imagem_url: null },
+    ]);
+    setFormError(null);
+    setShowForm(true);
+  }
+
+  function openEditForm(item: KbItem) {
+    const isOri = item.tipo_registro === "ORIENTACAO" || (item.passos && item.passos.length > 0);
+    setTab(isOri ? "ORIENTACAO" : "ARTIGO");
+    setEditingId(item.id);
+    setTitulo(item.titulo);
+    setSistemaId(item.sistema_id ? String(item.sistema_id) : "");
+    setCategoria(item.categoria || "");
+    setResumo(item.resumo || "");
+    setProblema(item.problema || "");
+    setSolucao(item.solucao || "");
+    setSql(item.comandos_sql || "");
+    setPassos(
+      item.passos && item.passos.length > 0
+        ? item.passos.map((p) => ({ texto: p.texto, imagem_url: p.imagem_url || null }))
+        : [{ texto: "", imagem_url: null }]
+    );
+    setFormError(null);
+    setShowForm(true);
+  }
+
+  function handleStepImageUpload(idx: number, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 1_500_000) {
+      setFormError("Cada imagem deve ter no máximo 1,5 MB.");
+      return;
+    }
+    setFormError(null);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      setPassos((prev) =>
+        prev.map((p, i) => (i === idx ? { ...p, imagem_url: dataUrl } : p))
+      );
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleSave(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/conhecimento", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        titulo,
-        sistema_id: sistemaId ? Number(sistemaId) : null,
-        categoria,
-        problema: problema || null,
-        solucao,
-        comandos_sql: sql || null,
-      }),
-    });
-    if (res.ok) {
-      setTitulo("");
-      setProblema("");
-      setSolucao("");
-      setSql("");
+    setFormError(null);
+    const cleanPassos =
+      tab === "ORIENTACAO"
+        ? passos
+            .map((p) => ({ texto: p.texto.trim(), imagem_url: p.imagem_url || null }))
+            .filter((p) => p.texto.length > 0 || Boolean(p.imagem_url))
+        : [];
+
+    if (tab === "ORIENTACAO" && cleanPassos.length === 0) {
+      setFormError("Adicione pelo menos 1 passo na orientação.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await fetch("/api/conhecimento", {
+        method: editingId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingId || undefined,
+          tipo_registro: tab,
+          titulo,
+          sistema_id: sistemaId ? Number(sistemaId) : null,
+          categoria: categoria.trim() || (tab === "ORIENTACAO" ? "GERAL" : "PROCEDIMENTO"),
+          resumo: resumo || null,
+          problema: tab === "ARTIGO" ? problema || null : null,
+          solucao: tab === "ARTIGO" ? solucao : "",
+          passos: cleanPassos,
+          comandos_sql: sql || null,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setFormError(d.error || "Erro ao salvar.");
+        return;
+      }
       setShowForm(false);
+      setEditingId(null);
       load();
+    } finally {
+      setSaving(false);
     }
   }
 
+  async function handleDelete(id: number) {
+    if (!confirm("Remover este registro da Base de Conhecimento?")) return;
+    await fetch(`/api/conhecimento?id=${id}`, { method: "DELETE" });
+    load();
+  }
+
+  const qNorm = normalizeText(busca);
+  const orientacoes = artigos.filter((a) => {
+    const isOri = a.tipo_registro === "ORIENTACAO" || (a.passos && a.passos.length > 0);
+    if (!isOri) return false;
+    if (!qNorm) return true;
+    const stepsText = (a.passos || []).map((p) => p.texto).join(" ");
+    return normalizeText(`${a.titulo} ${a.categoria} ${a.resumo || ""} ${a.sistema_sigla || ""} ${stepsText}`).includes(qNorm);
+  });
+
+  const artigosNormais = artigos.filter((a) => {
+    const isOri = a.tipo_registro === "ORIENTACAO" || (a.passos && a.passos.length > 0);
+    if (isOri) return false;
+    if (!qNorm) return true;
+    return normalizeText(`${a.titulo} ${a.categoria} ${a.problema || ""} ${a.solucao} ${a.sistema_sigla || ""}`).includes(qNorm);
+  });
+
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
-            <BookMarked className="w-5 h-5 text-[#0284C7]" /> Base de Conhecimento Técnica
-          </h2>
-          <p className="text-xs text-slate-500">
-            Procedimentos, soluções de erros recorrentes e scripts de referência (nunca inclua senhas reais).
-          </p>
+      {/* Cabeçalho com Abas: Orientações (Passo a Passo) | Artigos & Scripts SQL */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
+              <BookMarked className="w-5 h-5 text-[#0284C7]" /> Base de Conhecimento Técnica
+            </h2>
+            <p className="text-xs text-slate-500">
+              Orientações passo a passo com prints, procedimentos e scripts SQL de referência.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex bg-slate-100 p-0.5 rounded-xl text-xs font-semibold">
+              <button
+                onClick={() => {
+                  setTab("ORIENTACAO");
+                  setShowForm(false);
+                }}
+                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
+                  tab === "ORIENTACAO"
+                    ? "bg-white text-[#0F294A] shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <ListChecks className="w-3.5 h-3.5 text-indigo-600" />
+                Orientações ({orientacoes.length})
+              </button>
+              <button
+                onClick={() => {
+                  setTab("ARTIGO");
+                  setShowForm(false);
+                }}
+                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-all ${
+                  tab === "ARTIGO"
+                    ? "bg-white text-[#0F294A] shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <BookMarked className="w-3.5 h-3.5 text-[#0284C7]" />
+                Artigos &amp; SQL ({artigosNormais.length})
+              </button>
+            </div>
+
+            <button
+              onClick={() => openNewForm(tab)}
+              className={`px-3.5 py-2 text-xs font-semibold text-white rounded-xl flex items-center gap-1.5 shadow-sm ${
+                tab === "ORIENTACAO"
+                  ? "bg-indigo-600 hover:bg-indigo-700"
+                  : "bg-[#0284C7] hover:bg-[#0369A1]"
+              }`}
+            >
+              <Plus className="w-4 h-4" />
+              {tab === "ORIENTACAO" ? "Nova Orientação" : "Novo Artigo"}
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+
+        {/* Barra de Pesquisa + Filtro de Sistema */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+            <input
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder={
+                tab === "ORIENTACAO"
+                  ? "Buscar orientação (ex.: Farmácia, e-SUS, solicitar usuário, exportar)..."
+                  : "Buscar artigo, erro ou comando SQL..."
+              }
+              className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+            />
+          </div>
           <select
             value={fSys}
             onChange={(e) => setFSys(e.target.value)}
-            className="px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
+            className="px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
           >
-            <option value="TODOS">Todos os temas</option>
+            <option value="TODOS">Todos os sistemas</option>
             <option value="SIS">Saúde (SIS)</option>
             <option value="SIE">Ensino (SIE)</option>
             <option value="SAS">Social (SAS)</option>
             <option value="SBB">Biblioteca (SBB)</option>
             <option value="INFRA">Infraestrutura / Geral</option>
           </select>
-          <button
-            onClick={() => setShowForm((v) => !v)}
-            className="px-3.5 py-2 text-xs font-semibold bg-[#0284C7] text-white rounded-lg flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" /> Novo Artigo
-          </button>
         </div>
       </div>
 
+      {/* Formulário de Criação / Edição */}
       {showForm && (
-        <form onSubmit={handleCreate} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+        <form
+          onSubmit={handleSave}
+          className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3.5 shadow-sm"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-[#0F294A] flex items-center gap-1.5">
+              {tab === "ORIENTACAO" ? (
+                <>
+                  <ListChecks className="w-4 h-4 text-indigo-600" />
+                  {editingId ? "Editar Orientação (Passo a Passo)" : "Nova Orientação (Passo a Passo)"}
+                </>
+              ) : (
+                <>
+                  <BookMarked className="w-4 h-4 text-[#0284C7]" />
+                  {editingId ? "Editar Artigo / Script SQL" : "Novo Artigo / Script SQL"}
+                </>
+              )}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="text-slate-400 hover:text-slate-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {formError && (
+            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+              {formError}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <input
               required
               value={titulo}
               onChange={(e) => setTitulo(e.target.value)}
-              placeholder="Título do artigo *"
-              className="sm:col-span-2 px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              placeholder={
+                tab === "ORIENTACAO"
+                  ? "Título (ex.: Correções da Farmácia / Exportação SI-BNAFAR) *"
+                  : "Título do artigo *"
+              }
+              className="sm:col-span-2 px-3 py-2 text-xs border border-slate-300 rounded-lg font-semibold"
             />
             <select
               value={sistemaId}
@@ -1541,100 +1771,547 @@ export function ConhecimentoView({ sistemas }: { sistemas: SistemaItem[] }) {
             <input
               value={categoria}
               onChange={(e) => setCategoria(e.target.value)}
-              placeholder="Categoria (ex.: e-SUS, Firebird)"
+              placeholder="Módulo / Tema (ex.: Farmácia, e-SUS)"
               className="px-3 py-2 text-xs border border-slate-300 rounded-lg"
             />
           </div>
-          <textarea
-            rows={2}
-            value={problema}
-            onChange={(e) => setProblema(e.target.value)}
-            placeholder="Problema / Sintomas / Mensagem de erro..."
-            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-          />
-          <textarea
-            required
-            rows={3}
-            value={solucao}
-            onChange={(e) => setSolucao(e.target.value)}
-            placeholder="Solução passo a passo *"
-            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-          />
-          <textarea
-            rows={3}
-            value={sql}
-            onChange={(e) => setSql(e.target.value)}
-            placeholder="Comandos SQL de referência (opcional — apresentado apenas como texto)..."
-            className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
-          />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowForm(false)} className="px-3 py-1.5 text-xs bg-slate-100 rounded-lg">
+
+          {tab === "ORIENTACAO" ? (
+            <>
+              <textarea
+                rows={2}
+                value={resumo}
+                onChange={(e) => setResumo(e.target.value)}
+                placeholder="Resumo / Quando usar esta orientação (opcional)..."
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+
+              {/* Passos numerados com anexo de print/imagem por passo */}
+              <div className="bg-indigo-50/40 border border-indigo-200/80 rounded-xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase text-indigo-900">
+                    Etapas do Passo a Passo (você pode anexar print/imagem em qualquer passo)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPassos((prev) => [...prev, { texto: "", imagem_url: null }])
+                    }
+                    className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold flex items-center gap-1"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Adicionar Passo
+                  </button>
+                </div>
+
+                <div className="space-y-2.5">
+                  {passos.map((p, idx) => (
+                    <div
+                      key={idx}
+                      className="bg-white border border-slate-200 rounded-xl p-3 space-y-2"
+                    >
+                      <div className="flex items-start gap-2">
+                        <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-[11px] font-bold flex items-center justify-center shrink-0 mt-1">
+                          {idx + 1}
+                        </span>
+                        <textarea
+                          rows={2}
+                          value={p.texto}
+                          onChange={(e) =>
+                            setPassos((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, texto: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder={`Passo ${idx + 1}: o que fazer, onde entrar, qual usuário solicitar, o que exportar...`}
+                          className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        <div className="flex flex-col gap-1 shrink-0">
+                          <label
+                            title="Anexar imagem/print neste passo"
+                            className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-indigo-100 text-slate-700 hover:text-indigo-700 text-[10.5px] font-semibold cursor-pointer flex items-center gap-1"
+                          >
+                            <Upload className="w-3.5 h-3.5" /> Print
+                            <input
+                              type="file"
+                              accept="image/png,image/jpeg,image/webp,image/gif"
+                              onChange={(e) => handleStepImageUpload(idx, e)}
+                              className="hidden"
+                            />
+                          </label>
+                          {passos.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPassos((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              title="Remover passo"
+                              className="px-2 py-1 rounded-lg hover:bg-red-50 text-slate-400 hover:text-red-600 flex items-center justify-center"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {p.imagem_url && (
+                        <div className="relative ml-8 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 inline-block max-w-xs">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={p.imagem_url}
+                            alt={`Print do passo ${idx + 1}`}
+                            className="max-h-36 object-contain"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPassos((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, imagem_url: null } : item
+                                )
+                              )
+                            }
+                            className="absolute top-1 right-1 p-1 bg-slate-900/75 text-white rounded-full"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <textarea
+                rows={2}
+                value={sql}
+                onChange={(e) => setSql(e.target.value)}
+                placeholder="SQL ou comando complementar (opcional)..."
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+              />
+            </>
+          ) : (
+            <>
+              <textarea
+                rows={2}
+                value={problema}
+                onChange={(e) => setProblema(e.target.value)}
+                placeholder="Problema / Sintomas / Mensagem de erro..."
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+              <textarea
+                required
+                rows={3}
+                value={solucao}
+                onChange={(e) => setSolucao(e.target.value)}
+                placeholder="Solução *"
+                className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+              />
+              <textarea
+                rows={3}
+                value={sql}
+                onChange={(e) => setSql(e.target.value)}
+                placeholder="Comandos SQL de referência (opcional — apresentado apenas como texto)..."
+                className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+              />
+            </>
+          )}
+
+          <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="px-3.5 py-2 text-xs font-semibold bg-slate-100 text-slate-700 rounded-lg"
+            >
               Cancelar
             </button>
-            <button type="submit" className="px-4 py-1.5 text-xs font-semibold bg-[#0284C7] text-white rounded-lg">
-              Publicar Artigo
+            <button
+              type="submit"
+              disabled={saving}
+              className={`px-5 py-2 text-xs font-semibold text-white rounded-lg disabled:opacity-60 ${
+                tab === "ORIENTACAO"
+                  ? "bg-indigo-600 hover:bg-indigo-700"
+                  : "bg-[#0284C7] hover:bg-[#0369A1]"
+              }`}
+            >
+              {saving
+                ? "Salvando..."
+                : editingId
+                  ? "Salvar Alterações"
+                  : tab === "ORIENTACAO"
+                    ? "Salvar Orientação"
+                    : "Publicar Artigo"}
             </button>
           </div>
         </form>
       )}
 
-      <div className="space-y-3">
-        {artigos.map((a) => (
-          <div key={a.id} className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-[#0F294A] text-white font-bold text-[10px]">
-                  {a.sistema_sigla || "INFRA"}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
-                  {a.categoria}
-                </span>
-                <h3 className="text-sm font-bold text-slate-900">{a.titulo}</h3>
-              </div>
-              <span className="text-[11px] text-slate-400">
-                Autor: {a.autor_nome || "—"} • {formatDateBR(a.atualizado_em)}
-              </span>
-            </div>
-            {a.problema && (
-              <p className="text-slate-600">
-                <strong>Problema:</strong> {a.problema}
-              </p>
-            )}
-            <p className="text-slate-800 whitespace-pre-wrap">
-              <strong>Solução:</strong> {a.solucao}
+      {/* ABA 1: ORIENTAÇÕES PASSO A PASSO */}
+      {tab === "ORIENTACAO" ? (
+        orientacoes.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-10 text-center space-y-2">
+            <ListChecks className="w-8 h-8 text-indigo-300 mx-auto" />
+            <p className="text-sm font-bold text-slate-700">
+              Nenhuma orientação passo a passo cadastrada ainda
             </p>
-            {a.comandos_sql && (
-              <div className="mt-2">
-                {Boolean(a.sql_destrutivo) && (
-                  <div className="mb-1.5 px-3 py-1.5 rounded bg-red-50 border border-red-200 text-red-800 flex items-center gap-2 text-[11px] font-semibold">
-                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    Atenção: este script altera ou remove registros. Faça backup completo antes de executar em banco de cliente.
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Crie guias práticos como <strong>&ldquo;Correções da Farmácia&rdquo;</strong>, onde cada etapa explica o que fazer, qual usuário solicitar, o que exportar e traz prints da tela.
+            </p>
+            <button
+              onClick={() => openNewForm("ORIENTACAO")}
+              className="mt-2 px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" /> Criar Primeira Orientação
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {orientacoes.map((o) => {
+              const steps = o.passos || [];
+              const imgCount = steps.filter((s) => Boolean(s.imagem_url)).length;
+              return (
+                <div
+                  key={o.id}
+                  className="bg-white rounded-2xl border border-slate-200 hover:border-indigo-300 shadow-sm hover:shadow-md transition-all p-4 flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded-full bg-[#0F294A] text-white font-bold text-[10px]">
+                          {o.sistema_sigla || "GERAL"}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold text-[10px]">
+                          {o.categoria}
+                        </span>
+                        {imgCount > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-semibold inline-flex items-center gap-0.5">
+                            <ImageIcon className="w-2.5 h-2.5" /> {imgCount}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          onClick={() => openEditForm(o)}
+                          title="Editar orientação"
+                          className="p-1 text-slate-400 hover:text-[#0284C7] rounded"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(o.id)}
+                          title="Excluir orientação"
+                          className="p-1 text-slate-400 hover:text-red-600 rounded"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <h3 className="text-sm font-extrabold text-[#0F294A] leading-snug">
+                      {o.titulo}
+                    </h3>
+
+                    {o.resumo && (
+                      <p className="text-xs text-slate-500 line-clamp-2">{o.resumo}</p>
+                    )}
+
+                    <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100 space-y-1.5">
+                      {steps.slice(0, 3).map((s, idx) => (
+                        <div key={idx} className="flex items-start gap-2 text-[11.5px] text-slate-700">
+                          <span className="w-4 h-4 rounded-full bg-indigo-100 text-indigo-700 font-bold text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                            {idx + 1}
+                          </span>
+                          <span className="line-clamp-1">{s.texto || "(Print anexado)"}</span>
+                        </div>
+                      ))}
+                      {steps.length > 3 && (
+                        <p className="text-[10.5px] font-semibold text-indigo-600 pl-6">
+                          + {steps.length - 3} passo{steps.length - 3 === 1 ? "" : "s"}
+                        </p>
+                      )}
+                    </div>
                   </div>
-                )}
-                <div className="relative bg-slate-900 text-slate-100 rounded-lg p-3 font-mono text-[11px] overflow-x-auto">
+
+                  <div className="space-y-2">
+                    <button
+                      onClick={() => {
+                        setReadingItem(o);
+                        setCheckedSteps({});
+                      }}
+                      className="w-full py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
+                    >
+                      Abrir Passo a Passo ({steps.length}) <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
+                      <span>Por {o.autor_nome || "Equipe"}</span>
+                      <span>{formatDateBR(o.atualizado_em)}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        /* ABA 2: ARTIGOS & SCRIPTS SQL */
+        <div className="space-y-3">
+          {artigosNormais.map((a) => (
+            <div key={a.id} className="bg-white rounded-xl border border-slate-200 p-4 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-[#0F294A] text-white font-bold text-[10px]">
+                    {a.sistema_sigla || "INFRA"}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-semibold text-[10px]">
+                    {a.categoria}
+                  </span>
+                  <h3 className="text-sm font-bold text-slate-900">{a.titulo}</h3>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] text-slate-400">
+                    {a.autor_nome || "—"} • {formatDateBR(a.atualizado_em)}
+                  </span>
+                  <button
+                    onClick={() => openEditForm(a)}
+                    className="p-1 text-slate-400 hover:text-[#0284C7]"
+                    title="Editar"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => handleDelete(a.id)}
+                    className="p-1 text-slate-400 hover:text-red-600"
+                    title="Excluir"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              {a.problema && (
+                <p className="text-slate-600">
+                  <strong>Problema:</strong> {a.problema}
+                </p>
+              )}
+              <p className="text-slate-800 whitespace-pre-wrap">
+                <strong>Solução:</strong> {a.solucao}
+              </p>
+              {a.comandos_sql && (
+                <div className="mt-2">
+                  {Boolean(a.sql_destrutivo) && (
+                    <div className="mb-1.5 px-3 py-1.5 rounded bg-red-50 border border-red-200 text-red-800 flex items-center gap-2 text-[11px] font-semibold">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      Atenção: este script altera ou remove registros. Faça backup completo antes de executar em banco de cliente.
+                    </div>
+                  )}
+                  <div className="relative bg-slate-900 text-slate-100 rounded-lg p-3 font-mono text-[11px] overflow-x-auto">
+                    <button
+                      onClick={() => {
+                        navigator.clipboard.writeText(a.comandos_sql!);
+                        setCopiedId(a.id);
+                        setTimeout(() => setCopiedId(null), 1500);
+                      }}
+                      className="absolute top-2 right-2 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[10px] flex items-center gap-1"
+                    >
+                      {copiedId === a.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      {copiedId === a.id ? "Copiado" : "Copiar SQL"}
+                    </button>
+                    <pre className="pr-20">{a.comandos_sql}</pre>
+                  </div>
+                </div>
+              )}
+            </div>
+          ))}
+          {artigosNormais.length === 0 && (
+            <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+              Nenhum artigo publicado nesta categoria.
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Modal de Leitura Interativa da Orientação (com prints clicáveis e checklist) */}
+      {readingItem && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4"
+          onClick={() => setReadingItem(null)}
+        >
+          <div
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-gradient-to-r from-indigo-600 to-[#0F294A] text-white flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white/20">
+                    {readingItem.sistema_sigla || "GERAL"}
+                  </span>
+                  <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white/15">
+                    {readingItem.categoria}
+                  </span>
+                </div>
+                <h3 className="text-base font-extrabold mt-1.5 leading-snug">
+                  {readingItem.titulo}
+                </h3>
+                <p className="text-[11px] text-indigo-100 mt-0.5">
+                  Por {readingItem.autor_nome || "Equipe"} • Atualizado em {formatDateBR(readingItem.atualizado_em)}
+                </p>
+              </div>
+              <button
+                onClick={() => setReadingItem(null)}
+                className="p-1 hover:bg-white/15 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-4">
+              {readingItem.resumo && (
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs text-slate-700 whitespace-pre-wrap">
+                  {readingItem.resumo}
+                </div>
+              )}
+
+              {(() => {
+                const steps = readingItem.passos || [];
+                const doneCount = steps.filter((_, i) => checkedSteps[i]).length;
+                const pct = steps.length > 0 ? Math.round((doneCount / steps.length) * 100) : 0;
+                return (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-[#0F294A]">
+                        Checklist de Execução ({doneCount}/{steps.length})
+                      </span>
+                      <span className="font-bold text-indigo-600">{pct}%</span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-indigo-600 transition-all duration-200"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {steps.map((step, i) => {
+                        const done = Boolean(checkedSteps[i]);
+                        return (
+                          <div
+                            key={i}
+                            className={`rounded-xl border p-3.5 transition-all space-y-2.5 ${
+                              done
+                                ? "bg-emerald-50/70 border-emerald-200"
+                                : "bg-white border-slate-200 hover:border-indigo-300"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCheckedSteps((prev) => ({ ...prev, [i]: !prev[i] }))
+                              }
+                              className="w-full text-left flex items-start gap-3"
+                            >
+                              <span
+                                className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                                  done
+                                    ? "bg-emerald-500 text-white"
+                                    : "bg-indigo-100 text-indigo-700"
+                                }`}
+                              >
+                                {done ? <Check className="w-3.5 h-3.5" /> : i + 1}
+                              </span>
+                              <span
+                                className={`text-xs leading-relaxed whitespace-pre-wrap ${
+                                  done ? "line-through text-slate-400" : "text-slate-800 font-medium"
+                                }`}
+                              >
+                                {step.texto}
+                              </span>
+                            </button>
+
+                            {step.imagem_url && (
+                              <div className="pl-9">
+                                <button
+                                  type="button"
+                                  onClick={() => setZoomImg(step.imagem_url!)}
+                                  title="Clique para ampliar o print"
+                                  className="block overflow-hidden rounded-lg border border-slate-200 bg-slate-50 hover:ring-2 hover:ring-indigo-400 transition-all"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={step.imagem_url}
+                                    alt={`Print do passo ${i + 1}`}
+                                    className="max-h-56 object-contain"
+                                  />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {readingItem.comandos_sql && (
+                <div className="bg-slate-900 text-slate-100 rounded-xl p-3 font-mono text-[11px] overflow-x-auto relative">
                   <button
                     onClick={() => {
-                      navigator.clipboard.writeText(a.comandos_sql!);
-                      setCopiedId(a.id);
+                      navigator.clipboard.writeText(readingItem.comandos_sql!);
+                      setCopiedId(readingItem.id);
                       setTimeout(() => setCopiedId(null), 1500);
                     }}
                     className="absolute top-2 right-2 px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-white text-[10px] flex items-center gap-1"
                   >
-                    {copiedId === a.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                    {copiedId === a.id ? "Copiado" : "Copiar SQL"}
+                    {copiedId === readingItem.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                    {copiedId === readingItem.id ? "Copiado" : "Copiar SQL"}
                   </button>
-                  <pre className="pr-20">{a.comandos_sql}</pre>
+                  <pre className="pr-20">{readingItem.comandos_sql}</pre>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+
+            <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between bg-slate-50/70">
+              <button
+                type="button"
+                onClick={() => setCheckedSteps({})}
+                className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+              >
+                Desmarcar todos
+              </button>
+              <button
+                type="button"
+                onClick={() => setReadingItem(null)}
+                className="px-4 py-1.5 rounded-lg bg-[#0F294A] text-white text-xs font-semibold"
+              >
+                Fechar
+              </button>
+            </div>
           </div>
-        ))}
-        {artigos.length === 0 && (
-          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
-            Nenhum artigo publicado nesta categoria.
+        </div>
+      )}
+
+      {/* Lightbox de Imagem Ampliada */}
+      {zoomImg && (
+        <div
+          className="fixed inset-0 z-[60] bg-slate-950/85 flex items-center justify-center p-4"
+          onClick={() => setZoomImg(null)}
+        >
+          <div className="relative max-w-5xl max-h-[90vh]">
+            <button
+              onClick={() => setZoomImg(null)}
+              className="absolute -top-3 -right-3 p-1.5 bg-white text-slate-900 rounded-full shadow-lg"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={zoomImg}
+              alt="Print ampliado"
+              className="max-w-full max-h-[86vh] rounded-xl shadow-2xl"
+            />
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
