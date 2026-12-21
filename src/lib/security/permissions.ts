@@ -11,6 +11,7 @@ export interface Permissoes {
   excluir_clientes: boolean;
   gerenciar_modulos: boolean;
   gerenciar_usuarios: boolean;
+  ver_acessos_equipe: boolean;
   exportar_relatorios: boolean;
   consultar_auditoria: boolean;
   realizar_importacoes: boolean;
@@ -27,6 +28,7 @@ export const PERMISSION_LABELS: Record<keyof Permissoes, string> = {
   excluir_clientes: "Excluir clientes definitivamente",
   gerenciar_modulos: "Cadastrar e gerenciar módulos",
   gerenciar_usuarios: "Gerenciar usuários, perfis e permissões",
+  ver_acessos_equipe: "Visualizar acessos e logins de outros membros da equipe",
   exportar_relatorios: "Exportar relatórios PDF e Excel",
   consultar_auditoria: "Consultar histórico de auditoria",
   realizar_importacoes: "Realizar importações administrativas",
@@ -46,6 +48,7 @@ export function defaultPermissionsForRole(perfil: Perfil): Permissoes {
         excluir_clientes: true,
         gerenciar_modulos: true,
         gerenciar_usuarios: true,
+        ver_acessos_equipe: true,
         exportar_relatorios: true,
         consultar_auditoria: true,
         realizar_importacoes: true,
@@ -62,6 +65,7 @@ export function defaultPermissionsForRole(perfil: Perfil): Permissoes {
         excluir_clientes: false,
         gerenciar_modulos: true,
         gerenciar_usuarios: false,
+        ver_acessos_equipe: false,
         exportar_relatorios: true,
         consultar_auditoria: true,
         realizar_importacoes: true,
@@ -78,6 +82,7 @@ export function defaultPermissionsForRole(perfil: Perfil): Permissoes {
         excluir_clientes: false,
         gerenciar_modulos: false,
         gerenciar_usuarios: false,
+        ver_acessos_equipe: false,
         exportar_relatorios: true,
         consultar_auditoria: false,
         realizar_importacoes: false,
@@ -95,6 +100,7 @@ export function defaultPermissionsForRole(perfil: Perfil): Permissoes {
         excluir_clientes: false,
         gerenciar_modulos: false,
         gerenciar_usuarios: false,
+        ver_acessos_equipe: false,
         exportar_relatorios: true,
         consultar_auditoria: false,
         realizar_importacoes: false,

@@ -204,15 +204,29 @@ export function EquipeView({
     onReload();
   }
 
+  const canSeeTeamAccess =
+    user.perfil === "ADMIN" ||
+    Boolean(user.permissoes.ver_acessos_equipe) ||
+    Boolean(user.permissoes.gerenciar_usuarios);
+
+  const visibleTecnicos = canSeeTeamAccess
+    ? tecnicos
+    : tecnicos.filter((t) => t.usuario_id === user.id || t.id === user.tecnicoId);
+
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
-            <Users className="w-5 h-5 text-[#0284C7]" /> Equipe Técnica, Usuários e Permissões
+            <Users className="w-5 h-5 text-[#0284C7]" />{" "}
+            {canSeeTeamAccess
+              ? "Equipe Técnica, Usuários e Permissões"
+              : "Meu Acesso — Equipe Técnica"}
           </h2>
           <p className="text-xs text-slate-500">
-            Cadastro unificado: ao incluir um técnico, você já define login, senha, perfil e permissões de acesso.
+            {canSeeTeamAccess
+              ? "Cadastro unificado: ao incluir um técnico, você já define login, senha, perfil e permissões de acesso."
+              : "Por segurança, apenas administradores ou usuários com permissão específica visualizam os acessos dos demais membros da equipe."}
           </p>
         </div>
         {user.permissoes.gerenciar_usuarios && (
@@ -227,7 +241,7 @@ export function EquipeView({
 
       {/* Cards da Equipe */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-        {tecnicos.map((t) => {
+        {visibleTecnicos.map((t) => {
           const hasLogin = Boolean(t.usuario_id);
           const isSelf = t.usuario_id === user.id;
           return (

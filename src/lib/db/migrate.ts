@@ -462,6 +462,19 @@ export const SCHEMA_STATEMENTS: string[] = [
     INDEX idx_not_tec (tecnico_id, lida, criado_em),
     CONSTRAINT fk_not_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE CASCADE,
     CONSTRAINT fk_not_tecnico FOREIGN KEY (tecnico_id) REFERENCES tecnicos(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS ramais (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    nome VARCHAR(120) NOT NULL,
+    setor VARCHAR(100) NOT NULL,
+    ramal VARCHAR(40) NOT NULL,
+    grupo_posicao ENUM('TOPO','SETOR','RODAPE') NOT NULL DEFAULT 'SETOR',
+    ordem INT NOT NULL DEFAULT 0,
+    observacao VARCHAR(200) NULL,
+    criado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_ramais_pos (grupo_posicao, setor, ordem)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 

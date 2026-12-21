@@ -10,7 +10,21 @@ export async function GET() {
   const auth = await requireAuth();
   if (auth.error) return auth.error;
 
-  const tecnicos = await query(`
+  const canSeeTeamAccess =
+    auth.user.perfil === "ADMIN" ||
+    Boolean(auth.user.permissoes.ver_acessos_equipe) ||
+    Boolean(auth.user.permissoes.gerenciar_usuarios);
+
+  const rows = await query<{
+    id: number;
+    usuario_id: number | null;
+    usuario_login: string | null;
+    usuario_perfil: string | null;
+    usuario_situacao: string | null;
+    usuario_permissoes: string | null;
+    usuario_ultimo_acesso: string | null;
+    [key: string]: unknown;
+  }>(`
     SELECT
       t.*,
       u.id AS usuario_id,
@@ -28,7 +42,21 @@ export async function GET() {
     ORDER BY t.situacao ASC, t.nome ASC
   `);
 
-  return NextResponse.json({ tecnicos });
+  const tecnicos = rows.map((r) => {
+    const isSelf = r.usuario_id === auth.user.id || r.id === auth.user.tecnicoId;
+    if (canSeeTeamAccess || isSelf) return r;
+    return {
+      ...r,
+      usuario_id: null,
+      usuario_login: null,
+      usuario_perfil: null,
+      usuario_situacao: null,
+      usuario_permissoes: null,
+      usuario_ultimo_acesso: null,
+    };
+  });
+
+  return NextResponse.json({ tecnicos, canSeeTeamAccess });
 }
 
 const createTecSchema = z.object({

@@ -38,6 +38,7 @@ import { ClienteFichaDrawer } from "./ClienteFichaDrawer";
 import { ClienteFormModal } from "./ClienteFormModal";
 import { AcessosCentralView } from "./AcessosCentralView";
 import { AgendaCalendarView } from "./AgendaCalendarView";
+import { RamaisFloatingWidget } from "./RamaisFloatingWidget";
 import {
   EquipeView,
   PendenciasView,
@@ -948,6 +949,8 @@ export function AppShell() {
           </form>
         </div>
       )}
+      {/* Botão Flutuante Moderno de Ramais Internos (em todas as telas) */}
+      <RamaisFloatingWidget user={user} />
     </div>
   );
 }
