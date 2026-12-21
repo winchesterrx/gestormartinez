@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Phone,
+  PhoneCall,
   X,
   Search,
   ChevronDown,
@@ -10,11 +11,10 @@ import {
   Plus,
   Trash2,
   Edit3,
-  Copy,
   Check,
   Settings2,
-  Pin,
   Building2,
+  Headphones,
 } from "lucide-react";
 import type { UserSession } from "@/types";
 import { normalizeText } from "@/lib/utils";
@@ -50,6 +50,28 @@ function inferGroupPosition(setor: string): "TOPO" | "SETOR" | "RODAPE" {
     return "RODAPE";
   }
   return "SETOR";
+}
+
+function getSectorDotColor(setor: string, pos: "TOPO" | "SETOR" | "RODAPE"): string {
+  if (pos === "TOPO") return "bg-[#0284C7]";
+  if (pos === "RODAPE") return "bg-slate-600";
+  const n = normalizeText(setor);
+  if (n.includes("saude") || n.includes("sis")) return "bg-teal-500";
+  if (n.includes("ensino") || n.includes("sie")) return "bg-blue-500";
+  if (n.includes("social") || n.includes("sas")) return "bg-amber-500";
+  if (n.includes("biblio") || n.includes("sbb")) return "bg-purple-500";
+  if (n.includes("suporte") || n.includes("ti")) return "bg-indigo-500";
+  return "bg-sky-500";
+}
+
+function getInitials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 }
 
 export function RamaisFloatingWidget({ user }: { user: UserSession }) {
@@ -145,10 +167,10 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
   function copyRamal(r: RamalItem) {
     navigator.clipboard?.writeText(r.ramal);
     setCopiedId(r.id);
-    setTimeout(() => setCopiedId(null), 1500);
+    setTimeout(() => setCopiedId(null), 1600);
   }
 
-  // Agrupamento ordenado: TOPO (Recepção) -> SETOR (Setores no meio) -> RODAPE (Administração no final)
+  // Ordenação: TOPO (Recepção) -> SETOR (Setores no meio) -> RODAPE (Administração no final)
   const grouped = useMemo(() => {
     const q = normalizeText(busca);
     const filtered = ramais.filter((r) => {
@@ -183,35 +205,57 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
 
   return (
     <>
-      {/* Botão Flutuante Moderno (presente em todas as telas) */}
+      {/* Aba Flutuante Moderna na Lateral Direita (mais para cima, fora do rodapé) */}
       <button
         onClick={() => setOpen((v) => !v)}
-        title="Lista de Ramais Internos"
-        className={`fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full shadow-lg flex items-center justify-center transition-all duration-200 border ${
+        title="Abrir lista de Ramais Internos"
+        className={`fixed top-[36%] right-0 z-40 group flex items-center gap-2 pl-3 pr-2.5 py-2.5 rounded-l-2xl border border-r-0 shadow-lg transition-all duration-200 ${
           open
-            ? "bg-[#0F294A] text-white border-slate-700 scale-95"
-            : "bg-gradient-to-br from-[#0284C7] to-[#0F294A] hover:scale-105 text-white border-sky-400/30 shadow-sky-900/25"
+            ? "bg-[#0F294A] text-white border-slate-700"
+            : "bg-white/95 backdrop-blur hover:bg-[#0F294A] text-[#0F294A] hover:text-white border-slate-200/90 hover:border-[#0F294A] shadow-slate-900/10"
         }`}
       >
-        {open ? <X className="w-5 h-5" /> : <Phone className="w-5 h-5" />}
+        <span
+          className={`w-7 h-7 rounded-xl flex items-center justify-center transition-colors ${
+            open
+              ? "bg-white/15 text-sky-300"
+              : "bg-sky-50 text-[#0284C7] group-hover:bg-white/15 group-hover:text-sky-300"
+          }`}
+        >
+          {open ? <X className="w-4 h-4" /> : <PhoneCall className="w-4 h-4" />}
+        </span>
+        <span className="text-[11px] font-bold tracking-wide pr-0.5 hidden sm:inline">
+          Ramais
+        </span>
       </button>
 
-      {/* Pequeno Modal Flutuante de Ramais */}
+      {/* Backdrop sutil ao abrir */}
       {open && (
-        <div className="fixed bottom-20 right-5 z-50 w-[340px] sm:w-[380px] max-h-[76vh] bg-white rounded-2xl border border-slate-200/90 shadow-2xl flex flex-col overflow-hidden">
-          {/* Cabeçalho */}
-          <div className="bg-gradient-to-r from-[#0F294A] to-[#163A66] text-white px-4 py-3 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-white/15 flex items-center justify-center">
-                <Phone className="w-4 h-4 text-sky-300" />
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/15 backdrop-blur-[1px]"
+          onClick={() => setOpen(false)}
+        />
+      )}
+
+      {/* Modal Flutuante Clean & Moderno (posicionado no terço superior direito) */}
+      {open && (
+        <div className="fixed top-16 right-4 sm:right-6 z-50 w-[330px] sm:w-[375px] max-h-[78vh] bg-white rounded-2xl border border-slate-200/80 shadow-[0_24px_60px_-15px_rgba(15,41,74,0.28)] flex flex-col overflow-hidden">
+          {/* Header Clean Branco */}
+          <div className="px-4 pt-3.5 pb-3 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-sky-50 border border-sky-100 text-[#0284C7] flex items-center justify-center shrink-0">
+                <Phone className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="text-xs font-extrabold tracking-wide">Ramais Internos</h3>
-                <p className="text-[10px] text-slate-300">
-                  {ramais.length} ramal{ramais.length === 1 ? "" : "is"} cadastrado{ramais.length === 1 ? "" : "s"}
+                <h3 className="text-sm font-extrabold text-[#0F294A] leading-tight">
+                  Ramais Internos
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Clique no número para copiar
                 </p>
               </div>
             </div>
+
             <div className="flex items-center gap-1">
               {isAdmin && (
                 <button
@@ -219,68 +263,67 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
                     setManageMode((v) => !v);
                     resetForm();
                   }}
-                  title="Gerenciar ramais (Admin)"
-                  className={`px-2 py-1 rounded-lg text-[10.5px] font-semibold flex items-center gap-1 transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors ${
                     manageMode
-                      ? "bg-[#0284C7] text-white"
-                      : "bg-white/10 hover:bg-white/20 text-slate-100"
+                      ? "bg-[#0F294A] text-white"
+                      : "bg-slate-100 hover:bg-slate-200 text-slate-700"
                   }`}
                 >
                   <Settings2 className="w-3 h-3" />
-                  {manageMode ? "Fechar" : "Gerenciar"}
+                  {manageMode ? "Concluir" : "Gerenciar"}
                 </button>
               )}
               <button
                 onClick={() => setOpen(false)}
-                className="p-1 rounded-lg hover:bg-white/15 text-slate-200"
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Formulário de Cadastro/Edição (Apenas Admin em modo Gerenciar) */}
+          {/* Formulário Admin (Inline limpo) */}
           {isAdmin && manageMode && (
             <form
               onSubmit={handleSave}
-              className="p-3 bg-slate-50 border-b border-slate-200 space-y-2 text-xs shrink-0"
+              className="p-3.5 bg-slate-50/90 border-b border-slate-200/80 space-y-2 text-xs shrink-0"
             >
               <div className="flex items-center justify-between">
-                <span className="text-[10.5px] font-bold uppercase text-[#0F294A]">
+                <span className="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">
                   {editingId ? "Editar Ramal" : "Novo Ramal"}
                 </span>
                 {editingId && (
                   <button
                     type="button"
                     onClick={resetForm}
-                    className="text-[10px] text-slate-500 hover:underline"
+                    className="text-[11px] text-[#0284C7] hover:underline font-medium"
                   >
-                    Cancelar edição
+                    Cancelar
                   </button>
                 )}
               </div>
               {error && (
-                <p className="text-[11px] text-red-600 bg-red-50 border border-red-200 rounded px-2 py-1">
+                <p className="text-[11px] text-red-600 bg-red-50 border border-red-200 rounded-lg px-2.5 py-1">
                   {error}
                 </p>
               )}
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-3 gap-2">
                 <input
                   required
                   value={nome}
                   onChange={(e) => setNome(e.target.value)}
                   placeholder="Nome *"
-                  className="col-span-2 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                  className="col-span-2 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
                 />
                 <input
                   required
                   value={ramal}
                   onChange={(e) => setRamal(e.target.value)}
                   placeholder="Ramal *"
-                  className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+                  className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-mono focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
                 />
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-2 gap-2">
                 <input
                   required
                   list="ramal-setores-list"
@@ -291,7 +334,7 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
                     if (!posTouched) setGrupoPosicao(inferGroupPosition(val));
                   }}
                   placeholder="Setor / Grupo *"
-                  className="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                  className="px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
                 />
                 <datalist id="ramal-setores-list">
                   {SETOR_SUGESTOES.map((s) => (
@@ -304,7 +347,7 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
                     setPosTouched(true);
                     setGrupoPosicao(e.target.value as "TOPO" | "SETOR" | "RODAPE");
                   }}
-                  className="px-2 py-1.5 bg-white border border-slate-300 rounded-lg text-[11px]"
+                  className="px-2 py-1.5 bg-white border border-slate-200 rounded-lg text-[11px] text-slate-700"
                 >
                   <option value="TOPO">Topo (Recepção)</option>
                   <option value="SETOR">Meio (Setores)</option>
@@ -314,7 +357,7 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
               <button
                 type="submit"
                 disabled={saving}
-                className="w-full py-1.5 bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 text-white font-semibold rounded-lg flex items-center justify-center gap-1"
+                className="w-full py-1.5 bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 text-white font-semibold rounded-lg flex items-center justify-center gap-1 transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {saving ? "Salvando..." : editingId ? "Salvar Alteração" : "Adicionar Ramal"}
@@ -322,129 +365,172 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
             </form>
           )}
 
-          {/* Busca Rápida */}
-          <div className="p-2.5 border-b border-slate-100 shrink-0">
+          {/* Busca Minimalista */}
+          <div className="px-3.5 py-2.5 shrink-0">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
               <input
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
-                placeholder="Buscar nome, setor ou ramal..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+                placeholder="Buscar pessoa, setor ou ramal..."
+                className="w-full pl-8 pr-3 py-2 text-xs bg-slate-100/80 hover:bg-slate-100 focus:bg-white border border-transparent focus:border-[#0284C7] rounded-xl focus:outline-none transition-all"
               />
             </div>
           </div>
 
-          {/* Lista Agrupada e Expansível/Recolhível */}
-          <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
+          {/* Lista Limpa e Agrupada */}
+          <div className="flex-1 overflow-y-auto px-3.5 pb-3.5 space-y-2.5">
             {loading ? (
-              <p className="text-center text-xs text-slate-400 py-8">Carregando ramais...</p>
+              <div className="py-10 text-center text-xs text-slate-400">
+                Carregando ramais...
+              </div>
             ) : grouped.length === 0 ? (
-              <div className="text-center py-8 px-4 space-y-1.5">
-                <Phone className="w-7 h-7 text-slate-300 mx-auto" />
+              <div className="text-center py-10 px-4 space-y-2">
+                <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-400 flex items-center justify-center mx-auto">
+                  <Phone className="w-5 h-5" />
+                </div>
                 <p className="text-xs text-slate-500 font-medium">
-                  {busca ? "Nenhum ramal encontrado." : "Nenhum ramal cadastrado ainda."}
+                  {busca ? "Nenhum ramal encontrado." : "Nenhum ramal cadastrado."}
                 </p>
                 {isAdmin && !manageMode && !busca && (
                   <button
                     onClick={() => setManageMode(true)}
-                    className="text-[11px] font-semibold text-[#0284C7] hover:underline"
+                    className="text-xs font-semibold text-[#0284C7] hover:underline"
                   >
-                    + Cadastrar primeiros ramais
+                    + Cadastrar ramais
                   </button>
                 )}
               </div>
             ) : (
-              grouped.map((g) => {
+              grouped.map((g, idx) => {
                 const isClosed = !busca && Boolean(collapsed[g.key]);
                 const isTop = g.posicao === "TOPO";
                 const isBottom = g.posicao === "RODAPE";
+                const prevPos = idx > 0 ? grouped[idx - 1].posicao : null;
+                const showFooterDivider = isBottom && prevPos !== "RODAPE" && idx > 0;
+                const dotColor = getSectorDotColor(g.setor, g.posicao);
 
                 return (
-                  <div
-                    key={g.key}
-                    className={`rounded-xl border overflow-hidden ${
-                      isTop
-                        ? "border-sky-200 bg-sky-50/40"
-                        : isBottom
-                          ? "border-slate-300/90 bg-slate-50/70"
-                          : "border-slate-200 bg-white"
-                    }`}
-                  >
-                    <button
-                      onClick={() => toggleGroup(g.key)}
-                      className={`w-full px-3 py-2 flex items-center justify-between text-left transition-colors ${
-                        isTop
-                          ? "bg-sky-100/70 hover:bg-sky-100 text-[#0F294A]"
-                          : isBottom
-                            ? "bg-slate-200/60 hover:bg-slate-200/90 text-slate-800"
-                            : "bg-slate-50 hover:bg-slate-100 text-[#0F294A]"
-                      }`}
-                    >
-                      <span className="text-[11px] font-extrabold uppercase tracking-wide flex items-center gap-1.5">
-                        {isClosed ? (
-                          <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-500" />
-                        )}
-                        {isTop && <Pin className="w-3 h-3 text-[#0284C7]" />}
-                        {isBottom && <Building2 className="w-3 h-3 text-slate-600" />}
-                        {g.setor}
-                      </span>
-                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-white/80 text-slate-600 border border-slate-200/70">
-                        {g.items.length}
-                      </span>
-                    </button>
-
-                    {!isClosed && (
-                      <div className="divide-y divide-slate-100 bg-white">
-                        {g.items.map((r) => (
-                          <div
-                            key={r.id}
-                            className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-slate-50/80 transition-colors"
-                          >
-                            <div className="min-w-0">
-                              <p className="text-xs font-semibold text-slate-800 truncate">
-                                {r.nome}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                onClick={() => copyRamal(r)}
-                                title="Copiar ramal"
-                                className="px-2 py-0.5 rounded-lg bg-[#0F294A]/5 hover:bg-sky-100 text-[#0F294A] font-mono text-xs font-extrabold flex items-center gap-1 transition-colors"
-                              >
-                                {r.ramal}
-                                {copiedId === r.id ? (
-                                  <Check className="w-3 h-3 text-emerald-600" />
-                                ) : (
-                                  <Copy className="w-2.5 h-2.5 text-slate-400" />
-                                )}
-                              </button>
-                              {isAdmin && manageMode && (
-                                <>
-                                  <button
-                                    onClick={() => startEdit(r)}
-                                    title="Editar"
-                                    className="p-1 rounded hover:bg-slate-200 text-slate-500"
-                                  >
-                                    <Edit3 className="w-3 h-3" />
-                                  </button>
-                                  <button
-                                    onClick={() => handleDelete(r.id)}
-                                    title="Excluir"
-                                    className="p-1 rounded hover:bg-red-100 text-red-500"
-                                  >
-                                    <Trash2 className="w-3 h-3" />
-                                  </button>
-                                </>
-                              )}
-                            </div>
-                          </div>
-                        ))}
+                  <React.Fragment key={g.key}>
+                    {showFooterDivider && (
+                      <div className="pt-1 pb-0.5 flex items-center gap-2">
+                        <div className="h-px flex-1 bg-slate-200/80" />
+                        <span className="text-[9.5px] font-bold uppercase tracking-widest text-slate-400">
+                          Administração
+                        </span>
+                        <div className="h-px flex-1 bg-slate-200/80" />
                       </div>
                     )}
-                  </div>
+
+                    <div
+                      className={`rounded-xl overflow-hidden transition-colors ${
+                        isTop
+                          ? "bg-gradient-to-b from-sky-50/80 to-white border border-sky-200/80 shadow-sm"
+                          : isBottom
+                            ? "bg-slate-50/80 border border-slate-200/80"
+                            : "bg-white border border-slate-200/70"
+                      }`}
+                    >
+                      {/* Cabeçalho do Grupo (expansível/recolhível) */}
+                      <button
+                        onClick={() => toggleGroup(g.key)}
+                        className="w-full px-3 py-2 flex items-center justify-between text-left hover:bg-black/[0.02] transition-colors"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isClosed ? (
+                            <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          ) : (
+                            <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          )}
+                          {isTop ? (
+                            <Headphones className="w-3.5 h-3.5 text-[#0284C7] shrink-0" />
+                          ) : isBottom ? (
+                            <Building2 className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                          ) : (
+                            <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
+                          )}
+                          <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider truncate">
+                            {g.setor}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-semibold text-slate-400 tabular-nums pl-2">
+                          {g.items.length}
+                        </span>
+                      </button>
+
+                      {/* Itens do Grupo */}
+                      {!isClosed && (
+                        <div className="divide-y divide-slate-100 border-t border-slate-100/90">
+                          {g.items.map((r) => {
+                            const copied = copiedId === r.id;
+                            return (
+                              <div
+                                key={r.id}
+                                className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-slate-50/70 transition-colors"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span
+                                    className={`w-7 h-7 rounded-full text-[10px] font-bold flex items-center justify-center shrink-0 ${
+                                      isTop
+                                        ? "bg-[#0284C7] text-white"
+                                        : "bg-slate-100 text-slate-700"
+                                    }`}
+                                  >
+                                    {getInitials(r.nome)}
+                                  </span>
+                                  <span className="text-xs font-semibold text-slate-800 truncate">
+                                    {r.nome}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    onClick={() => copyRamal(r)}
+                                    title="Clique para copiar o ramal"
+                                    className={`px-2.5 py-1 rounded-lg font-mono text-xs font-bold flex items-center gap-1.5 transition-all ${
+                                      copied
+                                        ? "bg-emerald-500 text-white"
+                                        : isTop
+                                          ? "bg-sky-100/90 hover:bg-[#0284C7] text-[#0F294A] hover:text-white"
+                                          : "bg-slate-100 hover:bg-[#0F294A] text-[#0F294A] hover:text-white"
+                                    }`}
+                                  >
+                                    {copied ? (
+                                      <>
+                                        <Check className="w-3 h-3" />
+                                        <span className="font-sans text-[10.5px]">Copiado</span>
+                                      </>
+                                    ) : (
+                                      r.ramal
+                                    )}
+                                  </button>
+
+                                  {isAdmin && manageMode && (
+                                    <div className="flex items-center gap-0.5 pl-0.5">
+                                      <button
+                                        onClick={() => startEdit(r)}
+                                        title="Editar"
+                                        className="p-1 rounded-md hover:bg-slate-200 text-slate-500"
+                                      >
+                                        <Edit3 className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        onClick={() => handleDelete(r.id)}
+                                        title="Excluir"
+                                        className="p-1 rounded-md hover:bg-red-100 text-red-500"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </React.Fragment>
                 );
               })
             )}
