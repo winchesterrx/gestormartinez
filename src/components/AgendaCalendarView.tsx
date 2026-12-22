@@ -199,6 +199,9 @@ export function AgendaCalendarView({
   const [draggingPendId, setDraggingPendId] = useState<number | null>(null);
   const [dragOverCol, setDragOverCol] = useState<string | null>(null);
 
+  // Escopo principal: Minhas (padrão particular) | Públicas | Equipe (Admin/Líder)
+  const [escopo, setEscopo] = useState<"MINHAS" | "PUBLICAS" | "EQUIPE">("MINHAS");
+
   // Filtros minimalistas (popover recolhível para ocupar mínimo de tela)
   const [showFilters, setShowFilters] = useState(false);
   const [fTipo, setFTipo] = useState<"TODOS" | "VIAGEM" | "PENDENCIA" | "VISITA" | "RETORNO">("TODOS");
@@ -360,33 +363,73 @@ export function AgendaCalendarView({
     return evs;
   }, [viagens, pendencias, visitas]);
 
+  const publicasCount = useMemo(
+    () =>
+      pendencias.filter(
+        (p) => Boolean(p.publica) && p.status !== "CONCLUIDA" && p.status !== "CANCELADA"
+      ).length,
+    [pendencias]
+  );
+
   const filteredEvents = useMemo(() => {
     const q = normalizeText(fBusca);
     const tecNum = fTecnico !== "TODOS" ? Number(fTecnico) : null;
+    const myTecId = user.tecnicoId;
+
     return allEvents.filter((e) => {
       if (hideCompleted && (e.status === "CONCLUIDA" || e.status === "CANCELADA")) return false;
+
+      // Escopo (Minhas vs Públicas vs Equipe)
+      if (escopo === "MINHAS") {
+        if (myTecId && !e.tecnicoIds.includes(myTecId)) return false;
+      } else if (escopo === "PUBLICAS") {
+        if (e.kind !== "PENDENCIA" || !e.rawPendencia?.publica) return false;
+      } else if (escopo === "EQUIPE") {
+        if (tecNum !== null && !e.tecnicoIds.includes(tecNum)) return false;
+      }
+
       if (fTipo !== "TODOS" && e.kind !== fTipo) return false;
-      if (tecNum !== null && !e.tecnicoIds.includes(tecNum)) return false;
       if (fSistema !== "TODOS" && e.sistemaSigla !== fSistema) return false;
       if (q && !normalizeText(`${e.title} ${e.subtitle}`).includes(q)) return false;
       return true;
     });
-  }, [allEvents, fTipo, fTecnico, fSistema, fBusca, hideCompleted]);
+  }, [allEvents, fTipo, fTecnico, fSistema, fBusca, hideCompleted, escopo, user.tecnicoId]);
 
   const filteredPendencias = useMemo(() => {
     const q = normalizeText(fBusca);
     const tecNum = fTecnico !== "TODOS" ? Number(fTecnico) : null;
+    const myTecId = user.tecnicoId;
+
     return pendencias.filter((p) => {
-      if (tecNum !== null) {
-        const isResp = p.responsavel_id === tecNum;
-        const isPart = (p.participantes || []).some((m) => m.id === tecNum);
-        if (!isResp && !isPart) return false;
+      if (escopo === "MINHAS") {
+        const isResp = Boolean(myTecId && p.responsavel_id === myTecId);
+        const isPart = Boolean(myTecId && (p.participantes || []).some((m) => m.id === myTecId));
+        if (myTecId && !isResp && !isPart) return false;
+      } else if (escopo === "PUBLICAS") {
+        if (!p.publica) return false;
+      } else if (escopo === "EQUIPE") {
+        if (tecNum !== null) {
+          const isResp = p.responsavel_id === tecNum;
+          const isPart = (p.participantes || []).some((m) => m.id === tecNum);
+          if (!isResp && !isPart) return false;
+        }
       }
+
       if (fSistema !== "TODOS" && p.sistema_sigla !== fSistema) return false;
       if (q && !normalizeText(`${p.titulo} ${p.cliente_nome || ""}`).includes(q)) return false;
       return true;
     });
-  }, [pendencias, fTecnico, fSistema, fBusca]);
+  }, [pendencias, fTecnico, fSistema, fBusca, escopo, user.tecnicoId]);
+
+  async function assumirPendencia(id: number) {
+    if (!user.tecnicoId) return;
+    await fetch("/api/pendencias", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, responsavel_id: user.tecnicoId }),
+    });
+    loadAll(true);
+  }
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarEvent[]>();
@@ -489,6 +532,52 @@ export function AgendaCalendarView({
 
           <div className="h-5 w-px bg-slate-200 hidden sm:block" />
 
+          {/* Seletor de Escopo: Minhas (particular) | Públicas | Equipe (Admin/Líder) */}
+          <div className="inline-flex bg-slate-100 p-0.5 rounded-lg text-[11px] font-semibold">
+            <button
+              onClick={() => setEscopo("MINHAS")}
+              title="Exibir somente minhas pendências e viagens"
+              className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                escopo === "MINHAS"
+                  ? "bg-white text-[#0F294A] shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Lock className="w-3 h-3 text-[#0284C7]" /> Minhas
+            </button>
+            <button
+              onClick={() => setEscopo("PUBLICAS")}
+              title="Exibir pendências públicas da equipe"
+              className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                escopo === "PUBLICAS"
+                  ? "bg-white text-emerald-700 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Globe className="w-3 h-3 text-emerald-600" /> Públicas
+              {publicasCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-bold">
+                  {publicasCount}
+                </span>
+              )}
+            </button>
+            {isLeaderOrAdmin && (
+              <button
+                onClick={() => setEscopo("EQUIPE")}
+                title="Exibir agenda/Kanban da equipe toda ou por técnico"
+                className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                  escopo === "EQUIPE"
+                    ? "bg-white text-[#0F294A] shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Users className="w-3 h-3 text-indigo-600" /> Equipe
+              </button>
+            )}
+          </div>
+
+          <div className="h-5 w-px bg-slate-200 hidden sm:block" />
+
           <div className="inline-flex bg-slate-100 p-0.5 rounded-lg text-[11px] font-semibold">
             {(
               [
@@ -558,7 +647,7 @@ export function AgendaCalendarView({
             </button>
           )}
 
-          {isLeaderOrAdmin && (
+          {isLeaderOrAdmin && escopo === "EQUIPE" && (
             <select
               value={fTecnico}
               onChange={(e) => setFTecnico(e.target.value)}
@@ -1006,20 +1095,33 @@ export function AgendaCalendarView({
                           </span>
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-100">
-                          {p.responsavel_nome && (
-                            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-semibold">
-                              {p.responsavel_nome.split(" ")[0]}
-                            </span>
-                          )}
-                          {(p.participantes || []).map((m) => (
-                            <span
-                              key={m.id}
-                              className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-semibold"
-                            >
-                              +{m.nome.split(" ")[0]}
-                            </span>
-                          ))}
+                        <div className="flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-slate-100">
+                          <div className="flex flex-wrap items-center gap-1">
+                            {p.responsavel_nome && (
+                              <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                                {p.responsavel_nome.split(" ")[0]}
+                              </span>
+                            )}
+                            {(p.participantes || []).map((m) => (
+                              <span
+                                key={m.id}
+                                className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 text-[10px] font-semibold"
+                              >
+                                +{m.nome.split(" ")[0]}
+                              </span>
+                            ))}
+                          </div>
+                          {escopo === "PUBLICAS" &&
+                            user.tecnicoId &&
+                            p.responsavel_id !== user.tecnicoId && (
+                              <button
+                                type="button"
+                                onClick={() => assumirPendencia(p.id)}
+                                className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold"
+                              >
+                                Assumir
+                              </button>
+                            )}
                         </div>
                       </div>
                     );

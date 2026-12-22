@@ -36,7 +36,10 @@ interface PendenciaRadarItem {
   prazo: string | null;
   cliente_nome: string | null;
   sistema_sigla: string | null;
+  responsavel_id?: number | null;
   responsavel_nome: string | null;
+  publica?: boolean;
+  participantes?: { id: number; nome: string }[];
   atualizado_em: string;
 }
 
@@ -107,6 +110,7 @@ export function RamaisFloatingWidget({
   const [open, setOpen] = useState(false);
   const [openAtalhos, setOpenAtalhos] = useState(false);
   const [openPendencias, setOpenPendencias] = useState(false);
+  const [radarTab, setRadarTab] = useState<"MINHAS" | "PUBLICAS" | "EQUIPE">("MINHAS");
   const [atalhos, setAtalhos] = useState<AtalhoItem[]>(
     () => getCached<{ atalhos?: AtalhoItem[] }>("/api/atalhos")?.atalhos || []
   );
@@ -183,19 +187,39 @@ export function RamaisFloatingWidget({
     loadPendenciasRadar(true);
   }
 
-  // Radar inteligente de pendências abertas (independente do mês do calendário!)
+  // Radar inteligente de pendências abertas (Minhas por padrão | Públicas | Equipe)
   const pendenciasRadar = useMemo(() => {
     const todayYmd = new Date().toISOString().slice(0, 10);
     const nowMs = Date.now();
-    const abertas = pendencias.filter(
+    const myTecId = user.tecnicoId;
+    const isLeader = user.perfil === "ADMIN" || user.perfil === "LIDER";
+
+    const abertasAll = pendencias.filter(
       (p) => p.status !== "CONCLUIDA" && p.status !== "CANCELADA"
     );
+    const minhasAll = abertasAll.filter((p) => {
+      if (!myTecId) return true;
+      return (
+        p.responsavel_id === myTecId ||
+        (p.participantes || []).some((m) => m.id === myTecId)
+      );
+    });
+    const publicasAll = abertasAll.filter((p) => Boolean(p.publica));
+
+    const scoped =
+      radarTab === "MINHAS"
+        ? minhasAll
+        : radarTab === "PUBLICAS"
+          ? publicasAll
+          : isLeader
+            ? abertasAll
+            : minhasAll;
 
     const atrasadas: (PendenciaRadarItem & { daysStale: number })[] = [];
     const paradas: (PendenciaRadarItem & { daysStale: number })[] = [];
     const ativas: (PendenciaRadarItem & { daysStale: number })[] = [];
 
-    for (const p of abertas) {
+    for (const p of scoped) {
       const prazoStr = p.prazo ? String(p.prazo).slice(0, 10) : null;
       const daysStale = Math.max(
         0,
@@ -211,14 +235,25 @@ export function RamaisFloatingWidget({
       }
     }
 
+    // Badge do botão flutuante reflete SEMPRE as minhas pendências
+    const myAlertCount = minhasAll.filter((p) => {
+      const prazoStr = p.prazo ? String(p.prazo).slice(0, 10) : null;
+      const daysStale = Math.floor((nowMs - new Date(p.atualizado_em).getTime()) / 86400000);
+      return Boolean((prazoStr && prazoStr < todayYmd) || daysStale >= 2);
+    }).length;
+
     return {
-      total: abertas.length,
-      alertCount: atrasadas.length + paradas.length,
+      total: minhasAll.length,
+      scopedTotal: scoped.length,
+      minhasCount: minhasAll.length,
+      publicasCount: publicasAll.length,
+      equipeCount: abertasAll.length,
+      alertCount: myAlertCount,
       atrasadas,
       paradas,
       ativas,
     };
-  }, [pendencias]);
+  }, [pendencias, radarTab, user.tecnicoId, user.perfil]);
 
   function resetForm() {
     setEditingId(null);
@@ -450,8 +485,49 @@ export function RamaisFloatingWidget({
             </button>
           </div>
 
+          <div className="px-3 pt-2.5 shrink-0">
+            <div className="grid grid-cols-3 bg-slate-100 p-0.5 rounded-lg text-[11px] font-semibold">
+              <button
+                onClick={() => setRadarTab("MINHAS")}
+                className={`py-1 rounded-md transition-all ${
+                  radarTab === "MINHAS"
+                    ? "bg-white text-[#0F294A] shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Minhas ({pendenciasRadar.minhasCount})
+              </button>
+              <button
+                onClick={() => setRadarTab("PUBLICAS")}
+                className={`py-1 rounded-md transition-all ${
+                  radarTab === "PUBLICAS"
+                    ? "bg-white text-emerald-700 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Públicas ({pendenciasRadar.publicasCount})
+              </button>
+              {user.perfil === "ADMIN" || user.perfil === "LIDER" ? (
+                <button
+                  onClick={() => setRadarTab("EQUIPE")}
+                  className={`py-1 rounded-md transition-all ${
+                    radarTab === "EQUIPE"
+                      ? "bg-white text-[#0F294A] shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  Equipe ({pendenciasRadar.equipeCount})
+                </button>
+              ) : (
+                <span className="py-1 text-center text-[10px] text-slate-400">
+                  Particular
+                </span>
+              )}
+            </div>
+          </div>
+
           <div className="p-3 space-y-3 overflow-y-auto flex-1">
-            {pendenciasRadar.total === 0 ? (
+            {pendenciasRadar.scopedTotal === 0 ? (
               <div className="text-center py-10 space-y-1.5">
                 <Check className="w-8 h-8 text-emerald-500 mx-auto" />
                 <p className="text-xs font-bold text-slate-700">Tudo em dia!</p>
