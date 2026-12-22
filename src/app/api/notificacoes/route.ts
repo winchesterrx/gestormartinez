@@ -5,12 +5,14 @@ import { query, execute } from "@/lib/db/pool";
 export interface NotificacaoItem {
   id: string;
   dbId?: number;
+  referenciaId?: number | null;
+  tipoRef?: "PENDENCIA" | "VIAGEM" | "VISITA" | "BASE" | "ACESSO";
   categoria: "PESSOAL" | "PENDENCIA" | "BASE_TESTE" | "VISITA_RETORNO" | "ACESSO";
   severidade: "URGENTE" | "ALERTA" | "INFO";
   titulo: string;
   detalhe: string;
   dataRef: string | null;
-  targetView: "agenda" | "pendencias" | "bases-teste" | "acessos";
+  targetView: "agenda" | "pendencias" | "bases-teste" | "acessos" | "visitas";
 }
 
 export async function GET() {
@@ -24,11 +26,12 @@ export async function GET() {
         tipo: string;
         titulo: string;
         mensagem: string | null;
+        referencia_id: number | null;
         target_view: string;
         criado_por_nome: string | null;
         criado_em: string;
       }>(
-        `SELECT id, tipo, titulo, mensagem, target_view, criado_por_nome, criado_em
+        `SELECT id, tipo, titulo, mensagem, referencia_id, target_view, criado_por_nome, criado_em
          FROM notificacoes_usuario
          WHERE lida = 0
            AND (usuario_id = ? OR (? IS NOT NULL AND tecnico_id = ?))
@@ -118,9 +121,16 @@ export async function GET() {
 
     // 1. Notificações pessoais (nova viagem / pendência atribuída / comentário)
     for (const n of pessoais) {
+      const tipoRef: NotificacaoItem["tipoRef"] = n.tipo.includes("PENDENCIA")
+        ? "PENDENCIA"
+        : n.tipo.includes("VIAGEM")
+          ? "VIAGEM"
+          : undefined;
       items.push({
         id: `usr-${n.id}`,
         dbId: n.id,
+        referenciaId: n.referencia_id || null,
+        tipoRef,
         categoria: "PESSOAL",
         severidade: n.tipo.includes("VIAGEM") ? "URGENTE" : "ALERTA",
         titulo: n.titulo,
@@ -145,6 +155,8 @@ export async function GET() {
       const vencida = prazoStr < todayStr;
       items.push({
         id: `pend-${p.id}`,
+        referenciaId: p.id,
+        tipoRef: "PENDENCIA",
         categoria: "PENDENCIA",
         severidade: vencida ? "URGENTE" : "ALERTA",
         titulo: `${vencida ? "Pendência vencida" : "Pendência vence hoje/amanhã"}: ${p.titulo}`,

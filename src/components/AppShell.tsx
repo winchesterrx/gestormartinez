@@ -31,6 +31,9 @@ import {
   Sun,
   Moon,
   RefreshCw,
+  Eye,
+  Trash2,
+  BellRing,
 } from "lucide-react";
 import type { ActiveView, ModuloItem, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR } from "@/lib/utils";
@@ -98,6 +101,8 @@ export function AppShell() {
   const [initialTecFilter, setInitialTecFilter] = useState<number | null>(null);
   const [kbInitialOrientacaoId, setKbInitialOrientacaoId] = useState<number | null>(null);
   const [kbInitialOpenNew, setKbInitialOpenNew] = useState(false);
+  const [agendaOpenPendId, setAgendaOpenPendId] = useState<number | null>(null);
+  const [agendaOpenViagemId, setAgendaOpenViagemId] = useState<number | null>(null);
 
   // Novo Município Global (acessível direto pelo Navbar e pelo Header!)
   const [showSystemPicker, setShowSystemPicker] = useState(false);
@@ -122,6 +127,8 @@ export function AppShell() {
 
   // Painel de Notificações / Alertas no Header
   const [showNotif, setShowNotif] = useState(false);
+  const [dismissedNotifs, setDismissedNotifs] = useState<string[]>([]);
+  const [pinnedNotifs, setPinnedNotifs] = useState<string[]>([]);
   const [notifs, setNotifs] = useState<{
     total: number;
     urgentes: number;
@@ -129,6 +136,8 @@ export function AppShell() {
     notificacoes: {
       id: string;
       dbId?: number;
+      referenciaId?: number | null;
+      tipoRef?: "PENDENCIA" | "VIAGEM" | "VISITA" | "BASE" | "ACESSO";
       categoria: string;
       severidade: "URGENTE" | "ALERTA" | "INFO";
       titulo: string;
@@ -137,6 +146,17 @@ export function AppShell() {
       targetView: ActiveView;
     }[];
   }>({ total: 0, urgentes: 0, pessoaisNaoLidas: 0, notificacoes: [] });
+
+  useEffect(() => {
+    try {
+      const dis = JSON.parse(localStorage.getItem("cm_dismissed_notifs") || "[]");
+      const pin = JSON.parse(localStorage.getItem("cm_pinned_notifs") || "[]");
+      if (Array.isArray(dis)) setDismissedNotifs(dis);
+      if (Array.isArray(pin)) setPinnedNotifs(pin);
+    } catch {
+      // ignora
+    }
+  }, []);
 
   async function loadNotifs() {
     try {
@@ -159,6 +179,72 @@ export function AppShell() {
       // ignora
     }
   }
+
+  function dismissNotif(n: { id: string; dbId?: number }) {
+    if (n.dbId) {
+      markNotifRead(n.dbId, false);
+    }
+    setDismissedNotifs((prev) => {
+      const next = Array.from(new Set([...prev, n.id]));
+      try {
+        localStorage.setItem("cm_dismissed_notifs", JSON.stringify(next.slice(-100)));
+      } catch {
+        // ignora
+      }
+      return next;
+    });
+    setPinnedNotifs((prev) => {
+      const next = prev.filter((x) => x !== n.id);
+      try {
+        localStorage.setItem("cm_pinned_notifs", JSON.stringify(next));
+      } catch {
+        // ignora
+      }
+      return next;
+    });
+  }
+
+  function toggleKeepNotifying(id: string) {
+    setPinnedNotifs((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+      try {
+        localStorage.setItem("cm_pinned_notifs", JSON.stringify(next));
+      } catch {
+        // ignora
+      }
+      return next;
+    });
+  }
+
+  function openNotifTarget(n: {
+    id: string;
+    dbId?: number;
+    referenciaId?: number | null;
+    tipoRef?: "PENDENCIA" | "VIAGEM" | "VISITA" | "BASE" | "ACESSO";
+    targetView: ActiveView;
+  }) {
+    const keepPinned = pinnedNotifs.includes(n.id);
+    if (n.dbId && !keepPinned) {
+      markNotifRead(n.dbId, false);
+    }
+    setShowNotif(false);
+    if (n.tipoRef === "PENDENCIA" && n.referenciaId) {
+      setAgendaOpenPendId(n.referenciaId);
+      setAgendaOpenViagemId(null);
+      setView("agenda");
+      return;
+    }
+    if (n.tipoRef === "VIAGEM" && n.referenciaId) {
+      setAgendaOpenViagemId(n.referenciaId);
+      setAgendaOpenPendId(null);
+      setView("agenda");
+      return;
+    }
+    setView(n.targetView);
+  }
+
+  const visibleNotifs = notifs.notificacoes.filter((n) => !dismissedNotifs.includes(n.id));
+  const visibleUrgentes = visibleNotifs.filter((n) => n.severidade === "URGENTE").length;
 
   useEffect(() => {
     try {
@@ -779,27 +865,42 @@ export function AppShell() {
                 className="relative p-1.5 rounded-lg hover:bg-slate-100 text-slate-600 transition-colors"
               >
                 <Bell className="w-4 h-4" />
-                {notifs.total > 0 && (
+                {visibleNotifs.length > 0 && (
                   <span
                     className={`absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold text-white flex items-center justify-center ${
-                      notifs.urgentes > 0 ? "bg-red-600" : "bg-amber-500"
+                      visibleUrgentes > 0 ? "bg-red-600" : "bg-amber-500"
                     }`}
                   >
-                    {notifs.total > 99 ? "99+" : notifs.total}
+                    {visibleNotifs.length > 99 ? "99+" : visibleNotifs.length}
                   </span>
                 )}
               </button>
 
               {showNotif && (
-                <div className="absolute right-0 top-12 z-50 w-80 sm:w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
+                <div className="absolute right-0 top-12 z-50 w-80 sm:w-[410px] bg-white border border-slate-200 rounded-2xl shadow-2xl overflow-hidden">
                   <div className="px-4 py-3 bg-[#0F294A] text-white flex items-center justify-between gap-2">
                     <div>
                       <p className="text-xs font-bold">Notificações e Alertas</p>
                       <p className="text-[10px] text-slate-300">
-                        Viagens, pendências atribuídas, bases e retornos
+                        Clique para abrir direto ou gerencie cada alerta abaixo
                       </p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {dismissedNotifs.length > 0 && (
+                        <button
+                          onClick={() => {
+                            setDismissedNotifs([]);
+                            try {
+                              localStorage.removeItem("cm_dismissed_notifs");
+                            } catch {
+                              // ignora
+                            }
+                          }}
+                          className="text-[10px] font-semibold px-2 py-1 rounded bg-white/10 hover:bg-white/20 text-slate-200"
+                        >
+                          Restaurar
+                        </button>
+                      )}
                       {(notifs.pessoaisNaoLidas || 0) > 0 && (
                         <button
                           onClick={() => markNotifRead(undefined, true)}
@@ -814,53 +915,100 @@ export function AppShell() {
                     </div>
                   </div>
                   <div className="max-h-96 overflow-y-auto divide-y divide-slate-100">
-                    {notifs.notificacoes.length === 0 ? (
+                    {visibleNotifs.length === 0 ? (
                       <div className="p-6 text-center text-xs text-slate-500">
                         Tudo em dia! Nenhum alerta pendente no momento.
                       </div>
                     ) : (
-                      notifs.notificacoes.map((n) => {
+                      visibleNotifs.map((n) => {
                         const isPersonal = n.categoria === "PESSOAL";
+                        const isPinned = pinnedNotifs.includes(n.id);
                         return (
-                          <button
+                          <div
                             key={n.id}
-                            onClick={() => {
-                              if (n.dbId) markNotifRead(n.dbId, false);
-                              setShowNotif(false);
-                              setView(n.targetView);
-                            }}
-                            className={`w-full text-left px-4 py-3 hover:bg-slate-50 flex items-start gap-2.5 transition-colors ${
-                              isPersonal ? "bg-sky-50/50" : ""
+                            className={`px-3.5 py-3 hover:bg-slate-50/90 transition-colors space-y-2 ${
+                              isPinned
+                                ? "bg-amber-50/40"
+                                : isPersonal
+                                  ? "bg-sky-50/40"
+                                  : ""
                             }`}
                           >
-                            <AlertTriangle
-                              className={`w-4 h-4 shrink-0 mt-0.5 ${
-                                n.severidade === "URGENTE"
-                                  ? "text-red-600"
-                                  : isPersonal
-                                    ? "text-[#0284C7]"
-                                    : n.severidade === "ALERTA"
-                                      ? "text-amber-500"
-                                      : "text-sky-500"
-                              }`}
-                            />
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                {isPersonal && (
-                                  <span className="px-1.5 py-0.2 rounded bg-[#0284C7] text-white text-[9px] font-bold uppercase">
-                                    Nova
-                                  </span>
-                                )}
-                                <p className="text-xs font-bold text-slate-900 leading-snug truncate">
-                                  {n.titulo}
+                            <button
+                              type="button"
+                              onClick={() => openNotifTarget(n)}
+                              className="w-full text-left flex items-start gap-2.5"
+                            >
+                              <AlertTriangle
+                                className={`w-4 h-4 shrink-0 mt-0.5 ${
+                                  n.severidade === "URGENTE"
+                                    ? "text-red-600"
+                                    : isPersonal
+                                      ? "text-[#0284C7]"
+                                      : n.severidade === "ALERTA"
+                                        ? "text-amber-500"
+                                        : "text-sky-500"
+                                }`}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5">
+                                  {isPersonal && (
+                                    <span className="px-1.5 py-0.2 rounded bg-[#0284C7] text-white text-[9px] font-bold uppercase shrink-0">
+                                      Nova
+                                    </span>
+                                  )}
+                                  {isPinned && (
+                                    <span className="px-1.5 py-0.2 rounded bg-amber-500 text-white text-[9px] font-bold uppercase shrink-0">
+                                      Notificando
+                                    </span>
+                                  )}
+                                  <p className="text-xs font-bold text-slate-900 leading-snug truncate">
+                                    {n.titulo}
+                                  </p>
+                                </div>
+                                <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                                  {n.detalhe}
+                                  {n.dataRef ? ` • ${formatDateBR(n.dataRef)}` : ""}
                                 </p>
                               </div>
-                              <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                                {n.detalhe}
-                                {n.dataRef ? ` • ${formatDateBR(n.dataRef)}` : ""}
-                              </p>
+                            </button>
+
+                            {/* Botões individuais: Visualizar | Manter Notificando | Apagar */}
+                            <div className="flex items-center justify-end gap-1.5 pl-6">
+                              <button
+                                type="button"
+                                onClick={() => openNotifTarget(n)}
+                                className="px-2 py-1 rounded-md bg-sky-50 hover:bg-sky-100 text-[#0284C7] text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors"
+                              >
+                                <Eye className="w-3 h-3" /> Visualizar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => toggleKeepNotifying(n.id)}
+                                title={
+                                  isPinned
+                                    ? "Parar de fixar notificação"
+                                    : "Manter esta notificação ativa no sino mesmo após visualizar"
+                                }
+                                className={`px-2 py-1 rounded-md text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                                  isPinned
+                                    ? "bg-amber-500 text-white"
+                                    : "bg-slate-100 hover:bg-amber-100 text-slate-600 hover:text-amber-800"
+                                }`}
+                              >
+                                <BellRing className="w-3 h-3" />
+                                {isPinned ? "Notificando" : "Manter"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => dismissNotif(n)}
+                                title="Apagar esta notificação"
+                                className="px-2 py-1 rounded-md bg-slate-100 hover:bg-red-100 text-slate-500 hover:text-red-600 text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors"
+                              >
+                                <Trash2 className="w-3 h-3" /> Apagar
+                              </button>
                             </div>
-                          </button>
+                          </div>
                         );
                       })
                     )}
@@ -940,7 +1088,17 @@ export function AppShell() {
             <EquipeView tecnicos={tecnicos} user={user} onReload={loadBaseMetadata} />
           )}
           {view === "agenda" && (
-            <AgendaCalendarView user={user} tecnicos={tecnicos} sistemas={sistemas} />
+            <AgendaCalendarView
+              user={user}
+              tecnicos={tecnicos}
+              sistemas={sistemas}
+              initialOpenPendenciaId={agendaOpenPendId}
+              initialOpenViagemId={agendaOpenViagemId}
+              onConsumedInitial={() => {
+                setAgendaOpenPendId(null);
+                setAgendaOpenViagemId(null);
+              }}
+            />
           )}
           {view === "pendencias" && (
             <PendenciasView tecnicos={tecnicos} sistemas={sistemas} />

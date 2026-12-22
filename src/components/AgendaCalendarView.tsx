@@ -162,10 +162,16 @@ export function AgendaCalendarView({
   user,
   tecnicos,
   sistemas,
+  initialOpenPendenciaId,
+  initialOpenViagemId,
+  onConsumedInitial,
 }: {
   user: UserSession;
   tecnicos: TecnicoItem[];
   sistemas: SistemaItem[];
+  initialOpenPendenciaId?: number | null;
+  initialOpenViagemId?: number | null;
+  onConsumedInitial?: () => void;
 }) {
   const isLeaderOrAdmin = user.perfil === "ADMIN" || user.perfil === "LIDER";
 
@@ -241,6 +247,37 @@ export function AgendaCalendarView({
   useEffect(() => {
     loadAll(false);
   }, []);
+
+  // Abre automaticamente a pendência ou viagem clicada no sino de notificações
+  useEffect(() => {
+    if (initialOpenPendenciaId && pendencias.length > 0) {
+      const found = pendencias.find((p) => p.id === initialOpenPendenciaId);
+      if (found) {
+        if (found.prazo) {
+          const dt = new Date(`${String(found.prazo).slice(0, 10)}T12:00:00`);
+          if (!Number.isNaN(dt.getTime())) setCursorDate(dt);
+        }
+        setPendModal({ mode: "edit", item: found });
+        onConsumedInitial?.();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialOpenPendenciaId, pendencias]);
+
+  useEffect(() => {
+    if (initialOpenViagemId && viagens.length > 0) {
+      const found = viagens.find((v) => v.id === initialOpenViagemId);
+      if (found) {
+        if (found.data_saida) {
+          const dt = new Date(`${String(found.data_saida).slice(0, 10)}T12:00:00`);
+          if (!Number.isNaN(dt.getTime())) setCursorDate(dt);
+        }
+        setViagemView(found);
+        onConsumedInitial?.();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialOpenViagemId, viagens]);
 
   const allEvents = useMemo<CalendarEvent[]>(() => {
     const evs: CalendarEvent[] = [];
