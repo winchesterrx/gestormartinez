@@ -15,8 +15,13 @@ import {
   Settings2,
   Building2,
   Headphones,
+  ExternalLink,
+  Mail,
+  FileCode2,
+  LifeBuoy,
+  Zap,
 } from "lucide-react";
-import type { UserSession } from "@/types";
+import type { AtalhoItem, UserSession } from "@/types";
 import { normalizeText } from "@/lib/utils";
 import { cachedFetch, getCached, invalidateCache } from "@/lib/clientCache";
 
@@ -79,6 +84,10 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
   const isAdmin = user.perfil === "ADMIN" || Boolean(user.permissoes.gerenciar_usuarios);
 
   const [open, setOpen] = useState(false);
+  const [openAtalhos, setOpenAtalhos] = useState(false);
+  const [atalhos, setAtalhos] = useState<AtalhoItem[]>(
+    () => getCached<{ atalhos?: AtalhoItem[] }>("/api/atalhos")?.atalhos || []
+  );
   const [ramais, setRamais] = useState<RamalItem[]>(
     () => getCached<{ ramais?: RamalItem[] }>("/api/ramais")?.ramais || []
   );
@@ -111,6 +120,14 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
   useEffect(() => {
     if (open) loadRamais(false);
   }, [open]);
+
+  useEffect(() => {
+    if (openAtalhos) {
+      cachedFetch<{ atalhos?: AtalhoItem[] }>("/api/atalhos").then((d) => {
+        if (d?.atalhos) setAtalhos(d.atalhos);
+      });
+    }
+  }, [openAtalhos]);
 
   function resetForm() {
     setEditingId(null);
@@ -210,36 +227,148 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
 
   return (
     <>
-      {/* Botão Flutuante Discreto no Canto Inferior Direito (nunca cobre cards) */}
-      <button
-        onClick={() => setOpen((v) => !v)}
-        title="Abrir lista de Ramais Internos"
-        className={`fixed bottom-4 right-4 z-40 group flex items-center gap-1.5 px-3 py-2 rounded-full border shadow-lg whitespace-nowrap transition-all duration-200 ${
-          open
-            ? "bg-[#0F294A] text-white border-slate-700"
-            : "bg-white/95 backdrop-blur hover:bg-[#0F294A] text-[#0F294A] hover:text-white border-slate-200/90 hover:border-[#0F294A] shadow-slate-900/15"
-        }`}
-      >
-        <span
-          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-            open
-              ? "bg-white/15 text-sky-300"
-              : "bg-sky-50 text-[#0284C7] group-hover:bg-white/15 group-hover:text-sky-300"
+      {/* Dock Flutuante Moderno no Canto Inferior Direito: Atalhos + Ramais */}
+      <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2">
+        <button
+          onClick={() => {
+            setOpenAtalhos((v) => !v);
+            setOpen(false);
+          }}
+          title="Abrir Atalhos Rápidos (Webmail, Gestor, e-SUS)"
+          className={`group flex items-center gap-1.5 px-3 py-2 rounded-full border shadow-lg whitespace-nowrap transition-all duration-200 ${
+            openAtalhos
+              ? "bg-[#0F294A] text-white border-slate-700"
+              : "bg-white/95 backdrop-blur hover:bg-[#0F294A] text-[#0F294A] hover:text-white border-slate-200/90 hover:border-[#0F294A] shadow-slate-900/15"
           }`}
         >
-          {open ? <X className="w-3.5 h-3.5" /> : <PhoneCall className="w-3.5 h-3.5" />}
-        </span>
-        <span className="text-[11px] font-bold tracking-wide pr-1 hidden sm:inline">
-          Ramais
-        </span>
-      </button>
+          <span
+            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+              openAtalhos
+                ? "bg-white/15 text-amber-300"
+                : "bg-amber-50 text-amber-600 group-hover:bg-white/15 group-hover:text-amber-300"
+            }`}
+          >
+            {openAtalhos ? <X className="w-3.5 h-3.5" /> : <Zap className="w-3.5 h-3.5" />}
+          </span>
+          <span className="text-[11px] font-bold tracking-wide pr-1 hidden sm:inline">
+            Atalhos
+          </span>
+        </button>
 
-      {/* Backdrop sutil ao abrir */}
-      {open && (
+        <button
+          onClick={() => {
+            setOpen((v) => !v);
+            setOpenAtalhos(false);
+          }}
+          title="Abrir lista de Ramais Internos"
+          className={`group flex items-center gap-1.5 px-3 py-2 rounded-full border shadow-lg whitespace-nowrap transition-all duration-200 ${
+            open
+              ? "bg-[#0F294A] text-white border-slate-700"
+              : "bg-white/95 backdrop-blur hover:bg-[#0F294A] text-[#0F294A] hover:text-white border-slate-200/90 hover:border-[#0F294A] shadow-slate-900/15"
+          }`}
+        >
+          <span
+            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+              open
+                ? "bg-white/15 text-sky-300"
+                : "bg-sky-50 text-[#0284C7] group-hover:bg-white/15 group-hover:text-sky-300"
+            }`}
+          >
+            {open ? <X className="w-3.5 h-3.5" /> : <PhoneCall className="w-3.5 h-3.5" />}
+          </span>
+          <span className="text-[11px] font-bold tracking-wide pr-1 hidden sm:inline">
+            Ramais
+          </span>
+        </button>
+      </div>
+
+      {/* Backdrop sutil ao abrir qualquer um dos modais */}
+      {(open || openAtalhos) && (
         <div
           className="fixed inset-0 z-40 bg-slate-900/15 backdrop-blur-[1px]"
-          onClick={() => setOpen(false)}
+          onClick={() => {
+            setOpen(false);
+            setOpenAtalhos(false);
+          }}
         />
+      )}
+
+      {/* Modal Flutuante de Atalhos Rápidos (mesmo padrão moderno de Ramais) */}
+      {openAtalhos && (
+        <div className="fixed bottom-16 right-4 sm:right-5 z-50 w-[330px] sm:w-[375px] max-h-[75vh] bg-white rounded-2xl border border-slate-200/80 shadow-[0_24px_60px_-15px_rgba(15,41,74,0.28)] flex flex-col overflow-hidden">
+          <div className="px-4 pt-3.5 pb-3 border-b border-slate-100 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                <Zap className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-[#0F294A] leading-tight">
+                  Atalhos Rápidos
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Ferramentas oficiais do suporte
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setOpenAtalhos(false)}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-3 space-y-2 overflow-y-auto">
+            {atalhos.length === 0 ? (
+              <p className="text-center text-xs text-slate-400 py-8">
+                Nenhum atalho cadastrado.
+              </p>
+            ) : (
+              atalhos.map((a) => {
+                const low = normalizeText(`${a.titulo} ${a.url}`);
+                const Icon = low.includes("mail")
+                  ? Mail
+                  : low.includes("esus") || low.includes("thrift")
+                    ? FileCode2
+                    : LifeBuoy;
+                const iconCls = low.includes("mail")
+                  ? "bg-sky-50 text-[#0284C7] border-sky-100"
+                  : low.includes("esus")
+                    ? "bg-teal-50 text-teal-600 border-teal-100"
+                    : "bg-indigo-50 text-indigo-600 border-indigo-100";
+                return (
+                  <a
+                    key={a.id}
+                    href={a.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setOpenAtalhos(false)}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 hover:border-[#0284C7] hover:bg-sky-50/40 transition-all group"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span
+                        className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${iconCls}`}
+                      >
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 group-hover:text-[#0284C7] truncate">
+                          {a.titulo}
+                        </p>
+                        {a.descricao && (
+                          <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                            {a.descricao}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                    <ExternalLink className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#0284C7] shrink-0" />
+                  </a>
+                );
+              })
+            )}
+          </div>
+        </div>
       )}
 
       {/* Modal Flutuante Clean & Moderno (abre suavemente acima do botão) */}
