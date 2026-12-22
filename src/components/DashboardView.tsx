@@ -26,9 +26,9 @@ import {
   Check,
   ChevronRight,
   CalendarDays,
-  BellRing,
   Search,
   BookMarked,
+  Clock,
 } from "lucide-react";
 import type {
   ActiveView,
@@ -496,43 +496,46 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* BLOCO DUPLO INDEPENDENTE: QUADRO DE AVISOS (PROTAGONISTA 7 COLS) + ORIENTAÇÕES & GUIAS (5 COLS) */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* BLOCO 1 — QUADRO DE AVISOS (Destaque principal da coordenação) */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-          {/* Cabeçalho forte em azul-marinho institucional com selo âmbar */}
-          <div className="bg-[#0F294A] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      {/* BLOCO DUPLO SIMÉTRICO (50/50 alinhado com a grade de 4 sistemas abaixo): QUADRO DE AVISOS + ORIENTAÇÕES & GUIAS */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+        {/* BLOCO 1 — QUADRO DE AVISOS (Destaque próprio, sem misturar rotina fixa) */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+          <div
+            className="h-1.5 w-full shrink-0"
+            style={{ backgroundColor: hasUrgentAviso ? "#DC2626" : "#D97706" }}
+          />
+          <div
+            className={`px-5 py-3.5 border-b border-slate-200/80 flex items-center justify-between gap-3 ${
+              hasUrgentAviso ? "bg-red-50/70" : "bg-amber-50/70"
+            }`}
+          >
             <div className="flex items-center gap-3 min-w-0">
               <span
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                  hasUrgentAviso
-                    ? "bg-red-500 text-white"
-                    : "bg-amber-400 text-slate-950"
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white shadow-sm ${
+                  hasUrgentAviso ? "bg-red-600" : "bg-amber-500"
                 }`}
               >
                 <Megaphone className="w-4 h-4" />
               </span>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-sm font-extrabold tracking-tight text-white">
+                  <h2 className="text-sm font-extrabold text-[#0F294A] truncate">
                     Quadro de Avisos
                   </h2>
                   <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold shrink-0 ${
                       hasUrgentAviso
-                        ? "bg-red-500 text-white"
+                        ? "bg-red-600 text-white"
                         : onlyAvisos.length > 0
-                          ? "bg-amber-400 text-slate-950"
-                          : "bg-white/15 text-slate-200"
+                          ? "bg-amber-500 text-white"
+                          : "bg-amber-100 text-amber-800"
                     }`}
                   >
-                    {onlyAvisos.length === 0
-                      ? "Sem alertas"
-                      : `${onlyAvisos.length} ${onlyAvisos.length === 1 ? "ativo" : "ativos"}`}
+                    {onlyAvisos.length}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-300 truncate">
-                  Comunicados oficiais, prazos e avisos importantes da liderança
+                <p className="text-[11px] text-slate-600 truncate">
+                  Comunicados oficiais e alertas da coordenação
                 </p>
               </div>
             </div>
@@ -541,57 +544,29 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => openNewMuralItem("AVISO")}
-                className="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11.5px] font-extrabold flex items-center gap-1.5 transition-colors shrink-0 shadow-sm"
+                className="px-3 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#163A66] text-white text-[11px] font-bold flex items-center gap-1.5 transition-colors shrink-0 shadow-sm"
               >
                 <Plus className="w-3.5 h-3.5" /> Novo Aviso
               </button>
             )}
           </div>
 
-          {/* Corpo do Quadro de Avisos */}
-          <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+          {/* Corpo do Quadro de Avisos (somente avisos reais publicados) */}
+          <div className="p-4 flex-1 flex flex-col">
             {onlyAvisos.length === 0 ? (
-              <div className="flex-1 flex flex-col justify-between gap-4">
-                {/* Rotina diária em destaque elegante quando não há comunicados extras */}
-                <div className="rounded-xl bg-amber-50/70 border border-amber-200 overflow-hidden flex items-stretch">
-                  <div className="w-1.5 shrink-0 bg-amber-500" />
-                  <div className="p-4 flex items-start gap-3.5 flex-1 min-w-0">
-                    <span className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
-                      <BellRing className="w-4 h-4" />
-                    </span>
-                    <div className="space-y-1 min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="px-2 py-0.5 rounded-md bg-amber-500 text-white text-[9.5px] font-extrabold uppercase tracking-wide">
-                          Rotina Diária
-                        </span>
-                        <span className="text-[11px] font-semibold text-amber-900">
-                          Lembrete fixo do setor
-                        </span>
-                      </div>
-                      <p className="text-xs sm:text-[13px] font-semibold text-slate-800 leading-relaxed">
-                        {data.mensagemRotina}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-xs text-slate-500">
-                    Nenhum comunicado temporário publicado hoje. Avisos com texto ou imagens publicados pela liderança aparecerão em destaque aqui.
-                  </p>
-                  {canPostAviso && (
-                    <button
-                      type="button"
-                      onClick={() => openNewMuralItem("AVISO")}
-                      className="px-3 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#163A66] text-white text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" /> Publicar comunicado
-                    </button>
-                  )}
-                </div>
+              <div className="flex-1 min-h-[188px] rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-6 flex flex-col items-center justify-center text-center gap-2">
+                <span className="w-11 h-11 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center">
+                  <Megaphone className="w-5 h-5" />
+                </span>
+                <p className="text-xs font-bold text-slate-700">
+                  Nenhum aviso publicado no momento
+                </p>
+                <p className="text-[11px] text-slate-500 max-w-sm leading-relaxed">
+                  Comunicados importantes, prazos e avisos com imagem publicados pela liderança aparecerão em destaque neste quadro.
+                </p>
               </div>
             ) : (
-              <div className="space-y-3 max-h-[340px] overflow-y-auto pr-1">
+              <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1">
                 {onlyAvisos.map((av, idx) => {
                   const st = AVISO_STYLES[av.tipo] || AVISO_STYLES.INFO;
                   const isSpotlight = idx === 0 || Boolean(av.fixado) || av.tipo === "URGENTE";
@@ -606,16 +581,20 @@ export function DashboardView({
                         className="w-1.5 shrink-0"
                         style={{ backgroundColor: st.accentHex }}
                       />
-                      <div className={`flex-1 min-w-0 flex flex-col gap-2.5 ${isSpotlight ? "p-4" : "p-3.5"}`}>
+                      <div
+                        className={`flex-1 min-w-0 flex flex-col gap-2 ${
+                          isSpotlight ? "p-3.5" : "p-3"
+                        }`}
+                      >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-md ${st.badge}`}
+                              className={`text-[9.5px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-md ${st.badge}`}
                             >
                               {st.label}
                             </span>
                             {Boolean(av.fixado) && (
-                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#0F294A] text-white inline-flex items-center gap-1">
+                              <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-[#0F294A] text-white inline-flex items-center gap-1">
                                 <Pin className="w-2.5 h-2.5" /> Fixado
                               </span>
                             )}
@@ -649,13 +628,13 @@ export function DashboardView({
                           className={
                             av.imagem_url
                               ? "grid grid-cols-1 sm:grid-cols-12 gap-3 items-start"
-                              : "space-y-1.5"
+                              : "space-y-1"
                           }
                         >
-                          <div className={av.imagem_url ? "sm:col-span-8 space-y-1.5" : "space-y-1.5"}>
+                          <div className={av.imagem_url ? "sm:col-span-8 space-y-1" : "space-y-1"}>
                             <h3
                               className={`${
-                                isSpotlight ? "text-sm" : "text-xs"
+                                isSpotlight ? "text-[13px]" : "text-xs"
                               } font-extrabold text-slate-900 leading-snug`}
                             >
                               {av.titulo}
@@ -678,7 +657,7 @@ export function DashboardView({
                               <img
                                 src={av.imagem_url}
                                 alt={av.titulo}
-                                className="w-full h-28 object-cover"
+                                className="w-full h-24 object-cover"
                               />
                             </button>
                           )}
@@ -692,12 +671,12 @@ export function DashboardView({
           </div>
         </div>
 
-        {/* BLOCO 2 — ORIENTAÇÕES & GUIAS PASSO A PASSO (Consulta técnica dedicada) */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
-          <div className="h-1 w-full bg-[#0284C7] shrink-0" />
-          <div className="px-5 py-3.5 border-b border-slate-200/80 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="w-9 h-9 rounded-xl bg-sky-100 text-[#0284C7] flex items-center justify-center shrink-0">
+        {/* BLOCO 2 — ORIENTAÇÕES & GUIAS PASSO A PASSO (Mesma geometria e alinhamento visual) */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+          <div className="h-1.5 w-full bg-[#0284C7] shrink-0" />
+          <div className="px-5 py-3.5 border-b border-slate-200/80 bg-sky-50/50 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-[#0284C7] text-white flex items-center justify-center shrink-0 shadow-sm">
                 <BookMarked className="w-4 h-4" />
               </span>
               <div className="min-w-0">
@@ -705,11 +684,11 @@ export function DashboardView({
                   <h2 className="text-sm font-extrabold text-[#0F294A] truncate">
                     Orientações &amp; Guias
                   </h2>
-                  <span className="px-2 py-0.5 rounded-full bg-sky-100 text-[#0284C7] text-[10px] font-extrabold">
+                  <span className="px-2 py-0.5 rounded-full bg-sky-100 text-[#0284C7] text-[10px] font-extrabold shrink-0">
                     {totalOrientacoes}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-500 truncate">
+                <p className="text-[11px] text-slate-600 truncate">
                   Procedimentos passo a passo para consulta rápida
                 </p>
               </div>
@@ -732,7 +711,7 @@ export function DashboardView({
               <button
                 type="button"
                 onClick={() => onNavigate("conhecimento")}
-                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors"
+                className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-bold transition-colors"
                 title="Abrir Base de Conhecimento completa"
               >
                 Ver todos →
@@ -755,24 +734,16 @@ export function DashboardView({
             )}
 
             {totalOrientacoes === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center p-5 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 gap-2">
-                <ListChecks className="w-6 h-6 text-slate-400" />
-                <p className="text-xs text-slate-500">
-                  Nenhuma orientação passo a passo cadastrada ainda.
+              <div className="flex-1 min-h-[188px] flex flex-col items-center justify-center text-center p-6 rounded-xl border border-dashed border-slate-200 bg-slate-50/60 gap-2">
+                <span className="w-11 h-11 rounded-full bg-sky-100 text-[#0284C7] flex items-center justify-center">
+                  <ListChecks className="w-5 h-5" />
+                </span>
+                <p className="text-xs font-bold text-slate-700">
+                  Nenhuma orientação cadastrada ainda
                 </p>
-                {canPostAviso && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenOrientacao
-                        ? onOpenOrientacao("NEW")
-                        : openNewMuralItem("ORIENTACAO")
-                    }
-                    className="mt-1 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-bold"
-                  >
-                    + Criar primeira orientação
-                  </button>
-                )}
+                <p className="text-[11px] text-slate-500 max-w-sm">
+                  Guias passo a passo da Base de Conhecimento aparecerão aqui para consulta rápida da equipe.
+                </p>
               </div>
             ) : (
               <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5">
@@ -787,7 +758,7 @@ export function DashboardView({
                           ? onOpenOrientacao(o.id)
                           : onNavigate("conhecimento")
                       }
-                      className="w-full text-left px-3.5 py-3 rounded-xl bg-slate-50 hover:bg-sky-50/80 border border-slate-200 hover:border-sky-300 transition-all flex items-center justify-between gap-3 group"
+                      className="w-full text-left px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-sky-50/80 border border-slate-200 hover:border-sky-300 transition-all flex items-center justify-between gap-3 group"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <span
@@ -800,7 +771,7 @@ export function DashboardView({
                           <p className="text-xs font-bold text-slate-900 group-hover:text-[#0284C7] leading-snug truncate transition-colors">
                             {o.titulo}
                           </p>
-                          <p className="text-[10.5px] text-slate-500 mt-1 flex items-center gap-1.5 flex-wrap">
+                          <p className="text-[10.5px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
                             <span
                               className={`px-1.5 py-0.5 rounded font-bold text-[9.5px] ${
                                 sysVis ? sysVis.softBadge : "bg-sky-100 text-sky-800"
@@ -824,7 +795,7 @@ export function DashboardView({
                   return (
                     <div
                       key={`av-or-${av.id}`}
-                      className="w-full px-3.5 py-3 rounded-xl bg-slate-50 hover:bg-sky-50/80 border border-slate-200 hover:border-sky-300 transition-all flex items-center justify-between gap-2 group"
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 hover:bg-sky-50/80 border border-slate-200 hover:border-sky-300 transition-all flex items-center justify-between gap-2 group"
                     >
                       <button
                         type="button"
@@ -1168,6 +1139,24 @@ export function DashboardView({
           onClick={() => onNavigate("pendencias")}
         />
       </section>
+
+      {/* Lembrete discreto da rotina diária (fora do Quadro de Avisos) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-white/80 border border-slate-200/80 text-[11.5px] text-slate-500">
+        <span className="flex items-center gap-2">
+          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span>
+            <strong className="text-slate-700 font-semibold">Rotina diária:</strong>{" "}
+            {data.mensagemRotina}
+          </span>
+        </span>
+        <button
+          type="button"
+          onClick={() => onNavigate("bases-teste")}
+          className="text-[11px] font-semibold text-[#0284C7] hover:underline shrink-0"
+        >
+          Ver Bases de Teste →
+        </button>
+      </div>
 
       {/* Modal: Publicar Aviso com Texto e/ou Imagem (Admin / Líder) */}
       {showAvisoModal && (
