@@ -9,6 +9,10 @@ export function normalizeText(input: string): string {
 
 export function formatDateBR(date: string | Date | null | undefined): string {
   if (!date) return "—";
+  if (typeof date === "string") {
+    const m = date.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  }
   const d = typeof date === "string" ? new Date(date) : date;
   if (Number.isNaN(d.getTime())) return "—";
   return new Intl.DateTimeFormat("pt-BR", {

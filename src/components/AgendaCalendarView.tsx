@@ -205,6 +205,7 @@ export function AgendaCalendarView({
   const [fTecnico, setFTecnico] = useState("TODOS");
   const [fSistema, setFSistema] = useState("TODOS");
   const [fBusca, setFBusca] = useState("");
+  const [hideCompleted, setHideCompleted] = useState(false);
 
   // Modais
   const [viagemView, setViagemView] = useState<ViagemItem | null>(null);
@@ -363,13 +364,14 @@ export function AgendaCalendarView({
     const q = normalizeText(fBusca);
     const tecNum = fTecnico !== "TODOS" ? Number(fTecnico) : null;
     return allEvents.filter((e) => {
+      if (hideCompleted && (e.status === "CONCLUIDA" || e.status === "CANCELADA")) return false;
       if (fTipo !== "TODOS" && e.kind !== fTipo) return false;
       if (tecNum !== null && !e.tecnicoIds.includes(tecNum)) return false;
       if (fSistema !== "TODOS" && e.sistemaSigla !== fSistema) return false;
       if (q && !normalizeText(`${e.title} ${e.subtitle}`).includes(q)) return false;
       return true;
     });
-  }, [allEvents, fTipo, fTecnico, fSistema, fBusca]);
+  }, [allEvents, fTipo, fTecnico, fSistema, fBusca, hideCompleted]);
 
   const filteredPendencias = useMemo(() => {
     const q = normalizeText(fBusca);
@@ -537,8 +539,25 @@ export function AgendaCalendarView({
           )}
         </div>
 
-        {/* Direita: Seletor de Técnico (para Admin/Líder) + Filtros + Ações */}
+        {/* Direita: Ocultar concluídas + Seletor de Técnico + Filtros + Ações */}
         <div className="flex items-center gap-1.5 relative">
+          {modo !== "kanban" && (
+            <button
+              onClick={() => setHideCompleted((v) => !v)}
+              title="Mostrar ou ocultar viagens e pendências concluídas no calendário"
+              className={`px-2 py-1.5 text-[11px] font-semibold rounded-lg border flex items-center gap-1 transition-colors ${
+                hideCompleted
+                  ? "bg-emerald-50 border-emerald-300 text-emerald-700"
+                  : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              <Check className="w-3 h-3" />
+              <span className="hidden lg:inline">
+                {hideCompleted ? "Concluídas ocultas" : "Ocultar concluídas"}
+              </span>
+            </button>
+          )}
+
           {isLeaderOrAdmin && (
             <select
               value={fTecnico}
@@ -726,7 +745,7 @@ export function AgendaCalendarView({
                     </div>
                   </div>
 
-                  <div className="space-y-1.5 overflow-y-auto max-h-[96px] pr-0.5">
+                    <div className="space-y-1 overflow-y-auto max-h-[104px] pr-0.5">
                     {dayEvents.map((ev) => (
                       <EventPill
                         key={ev.uid}
@@ -743,6 +762,31 @@ export function AgendaCalendarView({
                 </div>
               );
             })}
+          </div>
+
+          {/* Legenda Discreta no Rodapé do Calendário */}
+          <div className="px-4 py-2 bg-slate-50 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-500">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-orange-500" /> Viagem
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-sky-500" /> Pendência
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-red-500" /> Vencida / Urgente
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" /> ✓ Concluída (riscada)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-teal-500" /> Visita
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-purple-500" /> Retorno
+              </span>
+            </div>
+            <span>Clique em qualquer item para ver detalhes, concluir ou editar</span>
           </div>
         </div>
       ) : modo === "semanal" ? (
@@ -1117,9 +1161,32 @@ export function AgendaCalendarView({
                 <span className="text-[11px] text-slate-400">
                   Agendada por {viagemView.criado_por_nome}
                 </span>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
                   {isLeaderOrAdmin && (
                     <>
+                      <button
+                        onClick={async () => {
+                          const nextStatus =
+                            viagemView.status === "CONCLUIDA" ? "AGENDADA" : "CONCLUIDA";
+                          const res = await fetch("/api/viagens", {
+                            method: "PATCH",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ id: viagemView.id, status: nextStatus }),
+                          });
+                          if (res.ok) {
+                            setViagemView(null);
+                            loadAll(true);
+                          }
+                        }}
+                        className={`px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1 ${
+                          viagemView.status === "CONCLUIDA"
+                            ? "bg-amber-50 hover:bg-amber-100 text-amber-700"
+                            : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                        }`}
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        {viagemView.status === "CONCLUIDA" ? "Reabrir" : "Concluir"}
+                      </button>
                       <button
                         onClick={async () => {
                           if (!confirm("Excluir esta viagem da agenda?")) return;
@@ -1143,7 +1210,7 @@ export function AgendaCalendarView({
                         }}
                         className="px-3.5 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#163A66] text-white font-semibold flex items-center gap-1.5"
                       >
-                        <Edit3 className="w-3.5 h-3.5" /> Editar Viagem
+                        <Edit3 className="w-3.5 h-3.5" /> Editar
                       </button>
                     </>
                   )}
@@ -1207,41 +1274,63 @@ function EventPill({
   expanded?: boolean;
   onClick: () => void;
 }) {
+  const isDone = ev.status === "CONCLUIDA";
+  const isCanceled = ev.status === "CANCELADA";
+
   if (ev.kind === "VIAGEM") {
+    if (isDone) {
+      return (
+        <button
+          onClick={onClick}
+          title={`VIAGEM CONCLUÍDA: ${ev.title} | Equipe: ${ev.subtitle}`}
+          className="w-full text-left px-2 py-1 rounded-md border border-emerald-200 border-l-[3px] border-l-emerald-500 bg-emerald-50/90 text-emerald-800 text-[10.5px] leading-tight transition-all opacity-80"
+        >
+          <div className="font-semibold truncate flex items-center gap-1 line-through">
+            <Check className="w-3 h-3 shrink-0 text-emerald-600" />
+            <span className="truncate">{ev.title}</span>
+          </div>
+        </button>
+      );
+    }
     return (
       <button
         onClick={onClick}
         title={`VIAGEM: ${ev.title} | Equipe: ${ev.subtitle}`}
-        className="w-full text-left px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-sm shadow-orange-500/20 text-[11px] leading-tight transition-all"
+        className="w-full text-left px-2 py-1 rounded-md bg-orange-500 hover:bg-orange-600 text-white shadow-sm text-[10.5px] leading-tight transition-all"
       >
-        <div className="font-bold truncate flex items-center gap-1.5">
-          <CarFront className="w-3.5 h-3.5 shrink-0" />
+        <div className="font-bold truncate flex items-center gap-1">
+          <CarFront className="w-3 h-3 shrink-0" />
           <span className="truncate">{ev.title}</span>
         </div>
-        <div className="text-[10px] text-orange-50/95 truncate mt-0.5 font-medium">
-          {ev.subtitle}
-        </div>
+        {expanded && (
+          <div className="text-[9.5px] text-orange-50/95 truncate mt-0.5 font-medium">
+            {ev.subtitle}
+          </div>
+        )}
       </button>
     );
   }
 
   const isOverdue =
     ev.kind === "PENDENCIA" &&
-    ev.status !== "CONCLUIDA" &&
+    !isDone &&
+    !isCanceled &&
     ev.dateStr < todayYmd;
-  const isDone = ev.kind === "PENDENCIA" && ev.status === "CONCLUIDA";
 
   let colorCls =
     "bg-sky-50 text-sky-900 border-sky-200 border-l-[3px] border-l-sky-500 hover:bg-sky-100";
-  if (ev.kind === "VISITA") {
+  if (isDone) {
+    colorCls =
+      "bg-emerald-50/90 text-emerald-800 border-emerald-200 border-l-[3px] border-l-emerald-500 opacity-80";
+  } else if (isCanceled) {
+    colorCls =
+      "bg-slate-100 text-slate-500 border-slate-200 border-l-[3px] border-l-slate-400 opacity-65";
+  } else if (ev.kind === "VISITA") {
     colorCls =
       "bg-teal-50 text-teal-900 border-teal-200 border-l-[3px] border-l-teal-500 hover:bg-teal-100";
   } else if (ev.kind === "RETORNO") {
     colorCls =
       "bg-purple-50 text-purple-900 border-purple-200 border-l-[3px] border-l-purple-500 hover:bg-purple-100";
-  } else if (isDone) {
-    colorCls =
-      "bg-emerald-50 text-emerald-800 border-emerald-200 border-l-[3px] border-l-emerald-500 line-through opacity-75";
   } else if (isOverdue || ev.prioridade === "URGENTE") {
     colorCls =
       "bg-red-50 text-red-900 border-red-300 border-l-[3px] border-l-red-500 hover:bg-red-100";
@@ -1250,16 +1339,25 @@ function EventPill({
   return (
     <button
       onClick={onClick}
-      title={`${ev.title} — ${ev.subtitle}`}
-      className={`w-full text-left px-2 py-1.5 rounded-md border text-[11px] leading-tight transition-all ${colorCls}`}
+      title={`${isDone ? "[CONCLUÍDA] " : isCanceled ? "[CANCELADA] " : ""}${ev.title} — ${ev.subtitle}`}
+      className={`w-full text-left px-2 py-1 rounded-md border text-[10.5px] leading-tight transition-all ${colorCls}`}
     >
-      <div className="font-semibold truncate flex items-center gap-1.5">
-        {ev.kind === "PENDENCIA" && <ClipboardList className="w-3 h-3 shrink-0 opacity-80" />}
-        {ev.kind === "VISITA" && <Briefcase className="w-3 h-3 shrink-0 opacity-80" />}
+      <div
+        className={`font-semibold truncate flex items-center gap-1 ${
+          isDone || isCanceled ? "line-through" : ""
+        }`}
+      >
+        {isDone ? (
+          <Check className="w-3 h-3 shrink-0 text-emerald-600" />
+        ) : ev.kind === "PENDENCIA" ? (
+          <ClipboardList className="w-3 h-3 shrink-0 opacity-80" />
+        ) : ev.kind === "VISITA" ? (
+          <Briefcase className="w-3 h-3 shrink-0 opacity-80" />
+        ) : null}
         <span className="truncate">{ev.title}</span>
       </div>
       {expanded && (
-        <div className="text-[10px] opacity-80 truncate mt-0.5">{ev.subtitle}</div>
+        <div className="text-[9.5px] opacity-80 truncate mt-0.5">{ev.subtitle}</div>
       )}
     </button>
   );
