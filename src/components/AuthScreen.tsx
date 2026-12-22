@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ShieldCheck, Lock, User, KeyRound, AlertCircle, CheckCircle2 } from "lucide-react";
 
 interface AuthScreenProps {
@@ -17,6 +17,18 @@ export function AuthScreen({ needsSetup, version, onAuthenticated }: AuthScreenP
   const [confirmarSenha, setConfirmarSenha] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem("cm_session_expired") === "1") {
+        setSessionExpired(true);
+        sessionStorage.removeItem("cm_session_expired");
+      }
+    } catch {
+      // ignora
+    }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -84,6 +96,15 @@ export function AuthScreen({ needsSetup, version, onAuthenticated }: AuthScreenP
         </div>
 
         <form onSubmit={handleSubmit} className="p-7 space-y-4">
+          {sessionExpired && !needsSetup && (
+            <div className="bg-amber-50 border border-amber-300 rounded-lg p-3 text-xs text-amber-900 flex gap-2">
+              <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                Sua sessão expirou por inatividade. Faça login novamente para continuar.
+              </span>
+            </div>
+          )}
+
           {needsSetup && (
             <div className="bg-sky-50 border border-sky-200 rounded-lg p-3 text-xs text-sky-900 flex gap-2">
               <CheckCircle2 className="w-4 h-4 text-sky-600 shrink-0 mt-0.5" />

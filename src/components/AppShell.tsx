@@ -254,6 +254,66 @@ export function AppShell() {
   }, []);
 
   useEffect(() => {
+    if (!user) return;
+
+    let redirecting = false;
+    function forceSessionExit() {
+      if (redirecting) return;
+      redirecting = true;
+      try {
+        sessionStorage.setItem("cm_session_expired", "1");
+      } catch {
+        // ignora
+      }
+      clearAllCache();
+      setUser(null);
+      window.location.replace("/");
+    }
+
+    // Intercepta qualquer resposta 401 das APIs e força saída imediata para o login
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await origFetch(input, init);
+      const urlStr =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input.url;
+      const isPublicAuth =
+        urlStr.includes("/api/auth/login") ||
+        urlStr.includes("/api/auth/setup") ||
+        urlStr.includes("/api/auth/logout");
+      if (res.status === 401 && urlStr.includes("/api/") && !isPublicAuth) {
+        forceSessionExit();
+      }
+      return res;
+    };
+
+    // Ao voltar para a aba (ex.: no dia seguinte), valida a sessão automaticamente
+    async function checkSessionOnReturn() {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await origFetch("/api/auth/me");
+        if (!res.ok) {
+          forceSessionExit();
+          return;
+        }
+        const d = await res.json();
+        if (!d.user) forceSessionExit();
+      } catch {
+        // sem rede momentânea: não desloga
+      }
+    }
+    document.addEventListener("visibilitychange", checkSessionOnReturn);
+
+    return () => {
+      window.fetch = origFetch;
+      document.removeEventListener("visibilitychange", checkSessionOnReturn);
+    };
+  }, [user]);
+
+  useEffect(() => {
     if (user) {
       loadBaseMetadata();
       loadNotifs();
