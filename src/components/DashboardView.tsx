@@ -262,59 +262,39 @@ export function DashboardView({
   const orientacoesKb = data.orientacoesKb || [];
 
   return (
-    <div className="space-y-6">
-      {/* Banner de Rotina + Ações Rápidas */}
-      <div className="bg-gradient-to-r from-[#0F294A] via-[#13335C] to-[#0F294A] text-white rounded-2xl p-4 sm:p-5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-300/30 flex items-center justify-center shrink-0">
-            <Bell className="w-5 h-5 text-amber-300" />
-          </div>
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-sky-300">
-              Rotina Diária do Suporte
-            </p>
-            <p className="text-sm font-medium text-white/95 mt-0.5">
-              {data.mensagemRotina}
-            </p>
-          </div>
+    <div className="space-y-4">
+      {/* Faixa Slim de Rotina Diária (limpa, sem botões duplicados) */}
+      <div className="bg-gradient-to-r from-[#0F294A] via-[#13335C] to-[#0F294A] text-white rounded-xl px-4 py-2.5 shadow-sm flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-7 h-7 rounded-lg bg-amber-400/15 border border-amber-300/30 flex items-center justify-center shrink-0">
+            <Bell className="w-3.5 h-3.5 text-amber-300" />
+          </span>
+          <p className="text-xs text-white/95 truncate">
+            <span className="font-bold text-sky-300 uppercase tracking-wider text-[10.5px] mr-2">
+              Rotina Diária:
+            </span>
+            {data.mensagemRotina}
+          </p>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {user.permissoes.cadastrar_clientes && (
-            <button
-              onClick={() => onOpenNewClient()}
-              className="px-3.5 py-2 text-xs font-semibold bg-[#0284C7] hover:bg-sky-500 text-white rounded-lg flex items-center gap-1.5 shadow-sm transition-colors"
-            >
-              <Plus className="w-4 h-4" /> Novo Município
-            </button>
-          )}
-          {canPostAviso && (
-            <button
-              onClick={() => openNewMuralItem("AVISO")}
-              className="px-3.5 py-2 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white border border-white/15 rounded-lg flex items-center gap-1.5 transition-colors"
-            >
-              <Megaphone className="w-3.5 h-3.5 text-amber-300" /> Publicar Aviso
-            </button>
-          )}
-        </div>
+        <button
+          onClick={() => onNavigate("bases-teste")}
+          className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:text-white shrink-0 transition-colors"
+        >
+          Bases de Teste <ArrowRight className="w-3 h-3" />
+        </button>
       </div>
 
-      {/* Mural de Avisos e Orientações (Passo a Passo) da Coordenação */}
+      {/* Mural de Avisos e Orientações (Passo a Passo) */}
       {(avisos.length > 0 || orientacoesKb.length > 0 || canPostAviso) && (
-        <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2.5 mb-3.5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-sky-50 text-[#0284C7] flex items-center justify-center shrink-0">
-                <Megaphone className="w-4 h-4" />
+        <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-100">
+            <div className="flex items-center gap-2">
+              <div className="w-7 h-7 rounded-lg bg-sky-50 text-[#0284C7] flex items-center justify-center shrink-0">
+                <Megaphone className="w-3.5 h-3.5" />
               </div>
-              <div>
-                <h2 className="text-sm font-bold text-[#0F294A]">
-                  Mural de Avisos e Orientações
-                </h2>
-                <p className="text-[11px] text-slate-500">
-                  Comunicados da coordenação e atalhos diretos para as orientações da Base de Conhecimento
-                </p>
-              </div>
+              <h2 className="text-xs font-extrabold text-[#0F294A] uppercase tracking-wider">
+                Mural de Avisos &amp; Orientações
+              </h2>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -322,7 +302,7 @@ export function DashboardView({
                 {(
                   [
                     ["TODOS", "Todos"],
-                    ["AVISO", "Avisos"],
+                    ["AVISO", `Avisos (${avisos.length})`],
                     ["ORIENTACAO", `Orientações (${orientacoesKb.length})`],
                   ] as const
                 ).map(([tabKey, tabLabel]) => (
@@ -348,35 +328,24 @@ export function DashboardView({
                         ? onOpenOrientacao("NEW")
                         : openNewMuralItem("ORIENTACAO")
                     }
-                    className="px-3 py-1.5 text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg flex items-center gap-1.5 shadow-sm"
+                    className="px-2.5 py-1 text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg flex items-center gap-1 shadow-sm"
                   >
-                    <ListChecks className="w-3.5 h-3.5" /> Nova Orientação
+                    <ListChecks className="w-3 h-3" /> Orientação
                   </button>
                   <button
                     onClick={() => openNewMuralItem("AVISO")}
-                    className="px-3 py-1.5 text-xs font-semibold bg-[#0F294A] hover:bg-[#163A66] text-white rounded-lg flex items-center gap-1.5"
+                    className="px-2.5 py-1 text-[11px] font-semibold bg-[#0F294A] hover:bg-[#163A66] text-white rounded-lg flex items-center gap-1"
                   >
-                    <Plus className="w-3.5 h-3.5" /> Novo Aviso
+                    <Plus className="w-3 h-3" /> Aviso
                   </button>
                 </div>
               )}
             </div>
           </div>
 
-          {/* Lista Rápida de Orientações da Base de Conhecimento (clicou → vai direto pra aba e abre tudo!) */}
+          {/* Orientações Passo a Passo (Cards limpos com barra lateral índigo) */}
           {(muralTab === "TODOS" || muralTab === "ORIENTACAO") && orientacoesKb.length > 0 && (
-            <div className="mb-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
-                  <ListChecks className="w-3.5 h-3.5" /> Orientações Passo a Passo (Base de Conhecimento)
-                </span>
-                <button
-                  onClick={() => onNavigate("conhecimento")}
-                  className="text-[11px] font-semibold text-[#0284C7] hover:underline"
-                >
-                  Ver todas →
-                </button>
-              </div>
+            <div className={avisos.length > 0 && muralTab === "TODOS" ? "mb-3" : ""}>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                 {orientacoesKb.map((o) => (
                   <button
@@ -387,25 +356,21 @@ export function DashboardView({
                         ? onOpenOrientacao(o.id)
                         : onNavigate("conhecimento")
                     }
-                    className="text-left p-3 rounded-xl bg-indigo-50/60 hover:bg-indigo-100/70 border border-indigo-200/80 hover:border-indigo-400 transition-all flex items-center justify-between gap-2 group"
+                    className="text-left px-3 py-2.5 rounded-xl bg-slate-50/70 hover:bg-indigo-50/60 border border-slate-200/80 border-l-[3px] border-l-indigo-500 hover:border-indigo-300 transition-all flex items-center justify-between gap-2 group"
                   >
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 mb-1">
-                        <span className="px-1.5 py-0.2 rounded bg-[#0F294A] text-white text-[9.5px] font-bold">
-                          {o.sistema_sigla || "GERAL"}
-                        </span>
-                        <span className="px-1.5 py-0.2 rounded bg-white text-indigo-700 border border-indigo-200 text-[9.5px] font-bold">
-                          {o.categoria}
-                        </span>
-                        <span className="text-[10px] text-slate-500 font-medium">
-                          {o.total_passos} passo{o.total_passos === 1 ? "" : "s"}
-                        </span>
-                      </div>
-                      <p className="text-xs font-extrabold text-[#0F294A] group-hover:text-indigo-700 truncate">
+                      <p className="text-xs font-bold text-[#0F294A] group-hover:text-indigo-700 truncate">
                         {o.titulo}
                       </p>
+                      <p className="text-[10.5px] text-slate-500 mt-0.5 flex items-center gap-1.5">
+                        <span className="font-bold text-indigo-600">{o.sistema_sigla || "GERAL"}</span>
+                        <span>•</span>
+                        <span>{o.categoria}</span>
+                        <span>•</span>
+                        <span>{o.total_passos} passo{o.total_passos === 1 ? "" : "s"}</span>
+                      </p>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-indigo-500 shrink-0 group-hover:translate-x-0.5 transition-transform" />
+                    <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 shrink-0 group-hover:translate-x-0.5 transition-all" />
                   </button>
                 ))}
               </div>
@@ -550,108 +515,116 @@ export function DashboardView({
         </section>
       )}
 
-      {/* 4 Cartões Principais dos Sistemas */}
+      {/* 4 Cartões Principais dos Sistemas (Compactos, Modernos e com Barra de Proporção) */}
       <section>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-bold text-[#0F294A] uppercase tracking-wider">
-            Sistemas Atendidos
-          </h2>
-          <span className="text-xs text-slate-500">
-            Selecione um sistema para abrir a matriz de municípios e módulos
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {data.sistemas.map((sys) => (
-            <button
-              key={sys.id}
-              onClick={() => onNavigate(sys.sigla)}
-              className="group text-left bg-white rounded-2xl border border-slate-200 hover:border-slate-300 shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col justify-between"
-            >
-              <div className="h-1.5 w-full" style={{ backgroundColor: sys.cor }} />
-              <div className="p-4 flex-1 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-start justify-between mb-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          {data.sistemas.map((sys) => {
+            const ativos = sys.total_ativos ?? 0;
+            const web = sys.total_web ?? 0;
+            const webPct = ativos > 0 ? Math.round((web / ativos) * 100) : 0;
+            return (
+              <button
+                key={sys.id}
+                onClick={() => onNavigate(sys.sigla)}
+                className="group text-left bg-white rounded-2xl border border-slate-200/80 hover:border-slate-300 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <div
-                      className="w-11 h-11 rounded-xl flex items-center justify-center text-white shadow-sm"
+                      className="w-10 h-10 rounded-xl flex items-center justify-center text-white shadow-sm shrink-0"
                       style={{ backgroundColor: sys.cor }}
                     >
                       {SYS_ICON[sys.sigla] || <Building2 className="w-5 h-5" />}
                     </div>
-                    <span
-                      className="text-[11px] font-bold px-2.5 py-0.5 rounded-full text-white"
-                      style={{ backgroundColor: sys.cor }}
-                    >
-                      {sys.sigla}
-                    </span>
-                  </div>
-
-                  <h3 className="text-base font-bold text-slate-900 group-hover:text-[#0284C7] transition-colors">
-                    {sys.nome.toUpperCase()} — {sys.sigla}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-0.5">{sys.descricao}</p>
-                </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-100">
-                  <div className="flex items-baseline justify-between">
-                    <div>
-                      <span className="text-2xl font-extrabold text-slate-900">
-                        {sys.total_ativos ?? 0}
-                      </span>
-                      <span className="text-xs text-slate-500 ml-1.5">ativos</span>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-extrabold text-slate-900 group-hover:text-[#0284C7] transition-colors truncate">
+                        {sys.nome}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 truncate">{sys.descricao}</p>
                     </div>
-                    <span className="text-xs font-semibold text-[#0284C7] flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
-                      Abrir tabela <ArrowRight className="w-3.5 h-3.5" />
+                  </div>
+                  <span
+                    className="text-[10px] font-extrabold px-2 py-0.5 rounded-md text-white shrink-0"
+                    style={{ backgroundColor: sys.cor }}
+                  >
+                    {sys.sigla}
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-baseline justify-between">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                        {ativos}
+                      </span>
+                      <span className="text-[11px] font-medium text-slate-500">ativos</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-[#0284C7] flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                      Abrir <ArrowRight className="w-3 h-3" />
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2 text-[11px] text-slate-500">
-                    <span>Web: {sys.total_web ?? 0}</span>
-                    <span>Desktop: {sys.total_desktop ?? 0}</span>
-                    <span>DC Fiorilli: {sys.total_datacenter ?? 0}</span>
+
+                  {/* Micro-barra de proporção Web vs Desktop */}
+                  <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${webPct}%`, backgroundColor: sys.cor }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[10.5px] text-slate-500 pt-0.5">
+                    <span>Web: <strong className="text-slate-700">{web}</strong></span>
+                    <span>Desktop: <strong className="text-slate-700">{sys.total_desktop ?? 0}</strong></span>
+                    <span>DC: <strong className="text-slate-700">{sys.total_datacenter ?? 0}</strong></span>
                   </div>
                 </div>
-              </div>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
       </section>
 
-      {/* Equipe Técnica — SEMPRE abaixo dos cartões dos sistemas */}
-      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-5">
+      {/* Equipe Técnica — Grid Simétrico abaixo dos cartões dos sistemas */}
+      <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-bold text-[#0F294A] uppercase tracking-wider">
+          <h2 className="text-xs font-extrabold text-[#0F294A] uppercase tracking-wider">
             Equipe Técnica
           </h2>
           {(user.perfil === "ADMIN" || user.permissoes.gerenciar_usuarios) && (
             <button
               onClick={() => onNavigate("equipe")}
-              className="text-xs font-semibold text-[#0284C7] hover:underline"
+              className="text-[11px] font-semibold text-[#0284C7] hover:underline"
             >
-              Gerenciar equipe
+              Gerenciar equipe →
             </button>
           )}
         </div>
-        <div className="flex flex-wrap gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2">
           {data.tecnicos.map((tec) => {
             const canClick =
               user.perfil === "ADMIN" ||
               user.perfil === "LIDER" ||
               tec.id === user.tecnicoId;
+            const pendCount = tec.pendencias_abertas ?? 0;
             const inner = (
               <>
-                <span className="w-7 h-7 rounded-full bg-[#0F294A] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+                <span className="w-8 h-8 rounded-full bg-[#0F294A] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
                   {tec.nome
                     .split(" ")
                     .map((p) => p[0])
                     .slice(0, 2)
                     .join("")}
                 </span>
-                <div>
-                  <p className="text-xs font-bold text-slate-800 leading-tight">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-bold text-slate-800 leading-tight truncate">
                     {tec.nome}
                   </p>
-                  <p className="text-[10px] text-slate-500">
-                    {tec.pendencias_abertas ?? 0} pend.
+                  <p
+                    className={`text-[10px] mt-0.5 font-semibold ${
+                      pendCount > 0 ? "text-amber-600" : "text-slate-400"
+                    }`}
+                  >
+                    {pendCount} pend.
                   </p>
                 </div>
               </>
@@ -661,7 +634,7 @@ export function DashboardView({
               return (
                 <div
                   key={tec.id}
-                  className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-left select-none"
+                  className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-50/80 border border-slate-200/80 text-left select-none"
                 >
                   {inner}
                 </div>
@@ -676,7 +649,7 @@ export function DashboardView({
                     ? onNavigate("agenda")
                     : onSelectTecnico(tec.id)
                 }
-                className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50 hover:bg-sky-50 border border-slate-200 hover:border-sky-300 transition-colors text-left"
+                className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-50/80 hover:bg-sky-50 border border-slate-200/80 hover:border-sky-300 transition-all text-left"
               >
                 {inner}
               </button>
@@ -1204,23 +1177,31 @@ function KpiCard({
   return (
     <Tag
       onClick={onClick}
-      className={`text-left bg-white rounded-2xl border p-3.5 shadow-sm transition-all ${
-        highlight ? "border-red-300 bg-red-50/40" : "border-slate-200"
-      } ${onClick ? "hover:border-[#0284C7] hover:shadow cursor-pointer" : ""}`}
+      className={`text-left bg-white rounded-2xl border p-3.5 shadow-sm transition-all flex items-start gap-3 ${
+        highlight ? "border-red-300 bg-red-50/40" : "border-slate-200/80"
+      } ${onClick ? "hover:border-[#0284C7] hover:shadow-md hover:-translate-y-0.5 cursor-pointer" : ""}`}
     >
-      <div className="flex items-center justify-between mb-1.5">
-        <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-tight">
-          {label}
-        </span>
-        {icon}
-      </div>
-      <div className="text-lg font-extrabold text-slate-900">{value}</div>
       <div
-        className={`text-[11px] mt-0.5 ${
-          highlight ? "text-red-600 font-medium" : "text-slate-500"
+        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+          highlight ? "bg-red-100" : "bg-slate-100"
         }`}
       >
-        {sub}
+        {icon}
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wide truncate">
+          {label}
+        </div>
+        <div className="text-lg font-extrabold text-slate-900 tabular-nums leading-tight mt-0.5">
+          {value}
+        </div>
+        <div
+          className={`text-[10.5px] mt-0.5 truncate ${
+            highlight ? "text-red-600 font-semibold" : "text-slate-500"
+          }`}
+        >
+          {sub}
+        </div>
       </div>
     </Tag>
   );

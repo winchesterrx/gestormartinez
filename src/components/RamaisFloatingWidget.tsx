@@ -210,26 +210,26 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
 
   return (
     <>
-      {/* Aba Flutuante Moderna na Lateral Direita (mais para cima, fora do rodapé) */}
+      {/* Botão Flutuante Compacto na Lateral Direita (nunca corta texto) */}
       <button
         onClick={() => setOpen((v) => !v)}
         title="Abrir lista de Ramais Internos"
-        className={`fixed top-[36%] right-0 z-40 group flex items-center gap-2 pl-2.5 pr-3.5 py-2 rounded-l-2xl border border-r-0 shadow-lg transition-all duration-200 ${
+        className={`fixed top-[38%] right-3 z-40 group flex items-center gap-1.5 px-2.5 py-2 rounded-full border shadow-lg whitespace-nowrap transition-all duration-200 ${
           open
             ? "bg-[#0F294A] text-white border-slate-700"
-            : "bg-white/95 backdrop-blur hover:bg-[#0F294A] text-[#0F294A] hover:text-white border-slate-200/90 hover:border-[#0F294A] shadow-slate-900/10"
+            : "bg-white/95 backdrop-blur hover:bg-[#0F294A] text-[#0F294A] hover:text-white border-slate-200/90 hover:border-[#0F294A] shadow-slate-900/15"
         }`}
       >
         <span
-          className={`w-7 h-7 rounded-xl flex items-center justify-center transition-colors ${
+          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
             open
               ? "bg-white/15 text-sky-300"
               : "bg-sky-50 text-[#0284C7] group-hover:bg-white/15 group-hover:text-sky-300"
           }`}
         >
-          {open ? <X className="w-4 h-4" /> : <PhoneCall className="w-4 h-4" />}
+          {open ? <X className="w-3.5 h-3.5" /> : <PhoneCall className="w-3.5 h-3.5" />}
         </span>
-        <span className="text-[11px] font-bold tracking-wide pr-0.5 hidden sm:inline">
+        <span className="text-[11px] font-bold tracking-wide pr-1 hidden sm:inline">
           Ramais
         </span>
       </button>
