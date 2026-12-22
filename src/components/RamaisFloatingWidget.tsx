@@ -20,10 +20,25 @@ import {
   FileCode2,
   LifeBuoy,
   Zap,
+  ClipboardList,
+  AlertTriangle,
+  Clock,
 } from "lucide-react";
 import type { AtalhoItem, UserSession } from "@/types";
-import { normalizeText } from "@/lib/utils";
+import { formatDateBR, normalizeText } from "@/lib/utils";
 import { cachedFetch, getCached, invalidateCache } from "@/lib/clientCache";
+
+interface PendenciaRadarItem {
+  id: number;
+  titulo: string;
+  prioridade: string;
+  status: string;
+  prazo: string | null;
+  cliente_nome: string | null;
+  sistema_sigla: string | null;
+  responsavel_nome: string | null;
+  atualizado_em: string;
+}
 
 interface RamalItem {
   id: number;
@@ -80,13 +95,23 @@ function getInitials(name: string): string {
     .toUpperCase();
 }
 
-export function RamaisFloatingWidget({ user }: { user: UserSession }) {
+export function RamaisFloatingWidget({
+  user,
+  onOpenPendencia,
+}: {
+  user: UserSession;
+  onOpenPendencia?: (pendenciaId: number) => void;
+}) {
   const isAdmin = user.perfil === "ADMIN" || Boolean(user.permissoes.gerenciar_usuarios);
 
   const [open, setOpen] = useState(false);
   const [openAtalhos, setOpenAtalhos] = useState(false);
+  const [openPendencias, setOpenPendencias] = useState(false);
   const [atalhos, setAtalhos] = useState<AtalhoItem[]>(
     () => getCached<{ atalhos?: AtalhoItem[] }>("/api/atalhos")?.atalhos || []
+  );
+  const [pendencias, setPendencias] = useState<PendenciaRadarItem[]>(
+    () => getCached<{ pendencias?: PendenciaRadarItem[] }>("/api/pendencias")?.pendencias || []
   );
   const [ramais, setRamais] = useState<RamalItem[]>(
     () => getCached<{ ramais?: RamalItem[] }>("/api/ramais")?.ramais || []
@@ -128,6 +153,72 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
       });
     }
   }, [openAtalhos]);
+
+  async function loadPendenciasRadar(force = false) {
+    const d = await cachedFetch<{ pendencias?: PendenciaRadarItem[] }>("/api/pendencias", {
+      force,
+    });
+    if (d?.pendencias) setPendencias(d.pendencias);
+  }
+
+  useEffect(() => {
+    loadPendenciasRadar(false);
+  }, []);
+
+  useEffect(() => {
+    if (openPendencias) loadPendenciasRadar(false);
+  }, [openPendencias]);
+
+  async function quickDonePendencia(id: number) {
+    setPendencias((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, status: "CONCLUIDA" } : p))
+    );
+    await fetch("/api/pendencias", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, status: "CONCLUIDA" }),
+    });
+    invalidateCache("/api/pendencias");
+    invalidateCache("/api/dashboard");
+    loadPendenciasRadar(true);
+  }
+
+  // Radar inteligente de pendências abertas (independente do mês do calendário!)
+  const pendenciasRadar = useMemo(() => {
+    const todayYmd = new Date().toISOString().slice(0, 10);
+    const nowMs = Date.now();
+    const abertas = pendencias.filter(
+      (p) => p.status !== "CONCLUIDA" && p.status !== "CANCELADA"
+    );
+
+    const atrasadas: (PendenciaRadarItem & { daysStale: number })[] = [];
+    const paradas: (PendenciaRadarItem & { daysStale: number })[] = [];
+    const ativas: (PendenciaRadarItem & { daysStale: number })[] = [];
+
+    for (const p of abertas) {
+      const prazoStr = p.prazo ? String(p.prazo).slice(0, 10) : null;
+      const daysStale = Math.max(
+        0,
+        Math.floor((nowMs - new Date(p.atualizado_em).getTime()) / 86400000)
+      );
+      const item = { ...p, daysStale };
+      if (prazoStr && prazoStr < todayYmd) {
+        atrasadas.push(item);
+      } else if (daysStale >= 2) {
+        paradas.push(item);
+      } else {
+        ativas.push(item);
+      }
+    }
+
+    return {
+      total: abertas.length,
+      alertCount: atrasadas.length + paradas.length,
+      atrasadas,
+      paradas,
+      ativas,
+    };
+  }, [pendencias]);
 
   function resetForm() {
     setEditingId(null);
@@ -227,11 +318,50 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
 
   return (
     <>
-      {/* Dock Flutuante Moderno no Canto Inferior Direito: Atalhos + Ramais */}
+      {/* Dock Flutuante Moderno no Canto Inferior Direito: Pendências + Atalhos + Ramais */}
       <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2">
         <button
           onClick={() => {
+            setOpenPendencias((v) => !v);
+            setOpenAtalhos(false);
+            setOpen(false);
+          }}
+          title="Radar de Pendências (atrasadas, paradas sem movimentação e abertas)"
+          className={`relative group flex items-center gap-1.5 px-3 py-2 rounded-full border shadow-lg whitespace-nowrap transition-all duration-200 ${
+            openPendencias
+              ? "bg-[#0F294A] text-white border-slate-700"
+              : "bg-white/95 backdrop-blur hover:bg-[#0F294A] text-[#0F294A] hover:text-white border-slate-200/90 hover:border-[#0F294A] shadow-slate-900/15"
+          }`}
+        >
+          <span
+            className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+              openPendencias
+                ? "bg-white/15 text-emerald-300"
+                : pendenciasRadar.alertCount > 0
+                  ? "bg-red-50 text-red-600 group-hover:bg-white/15 group-hover:text-red-300"
+                  : "bg-indigo-50 text-indigo-600 group-hover:bg-white/15 group-hover:text-indigo-300"
+            }`}
+          >
+            {openPendencias ? <X className="w-3.5 h-3.5" /> : <ClipboardList className="w-3.5 h-3.5" />}
+          </span>
+          <span className="text-[11px] font-bold tracking-wide pr-0.5 hidden sm:inline">
+            Pendências
+          </span>
+          {pendenciasRadar.total > 0 && (
+            <span
+              className={`min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-extrabold text-white flex items-center justify-center ${
+                pendenciasRadar.alertCount > 0 ? "bg-red-600" : "bg-[#0284C7]"
+              }`}
+            >
+              {pendenciasRadar.total}
+            </span>
+          )}
+        </button>
+
+        <button
+          onClick={() => {
             setOpenAtalhos((v) => !v);
+            setOpenPendencias(false);
             setOpen(false);
           }}
           title="Abrir Atalhos Rápidos (Webmail, Gestor, e-SUS)"
@@ -258,6 +388,7 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
         <button
           onClick={() => {
             setOpen((v) => !v);
+            setOpenPendencias(false);
             setOpenAtalhos(false);
           }}
           title="Abrir lista de Ramais Internos"
@@ -283,14 +414,131 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
       </div>
 
       {/* Backdrop sutil ao abrir qualquer um dos modais */}
-      {(open || openAtalhos) && (
+      {(open || openAtalhos || openPendencias) && (
         <div
           className="fixed inset-0 z-40 bg-slate-900/15 backdrop-blur-[1px]"
           onClick={() => {
             setOpen(false);
             setOpenAtalhos(false);
+            setOpenPendencias(false);
           }}
         />
+      )}
+
+      {/* Modal Flutuante: Radar Inteligente de Pendências (nunca some ao virar o mês!) */}
+      {openPendencias && (
+        <div className="fixed bottom-16 right-4 sm:right-5 z-50 w-[340px] sm:w-[400px] max-h-[78vh] bg-white rounded-2xl border border-slate-200/80 shadow-[0_24px_60px_-15px_rgba(15,41,74,0.28)] flex flex-col overflow-hidden">
+          <div className="px-4 pt-3.5 pb-3 border-b border-slate-100 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                <ClipboardList className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-[#0F294A] leading-tight">
+                  Radar de Pendências ({pendenciasRadar.total})
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  Todas as suas pendências abertas — nunca somem ao virar o mês
+                </p>
+              </div>
+            </div>
+            <button
+              onClick={() => setOpenPendencias(false)}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-3 space-y-3 overflow-y-auto flex-1">
+            {pendenciasRadar.total === 0 ? (
+              <div className="text-center py-10 space-y-1.5">
+                <Check className="w-8 h-8 text-emerald-500 mx-auto" />
+                <p className="text-xs font-bold text-slate-700">Tudo em dia!</p>
+                <p className="text-[11px] text-slate-400">
+                  Nenhuma pendência aberta ou parada no momento.
+                </p>
+              </div>
+            ) : (
+              (
+                [
+                  {
+                    key: "atrasadas",
+                    label: "Atrasadas / Vencidas",
+                    items: pendenciasRadar.atrasadas,
+                    accent: "text-red-600",
+                    border: "border-red-200 border-l-[3px] border-l-red-500 bg-red-50/40",
+                  },
+                  {
+                    key: "paradas",
+                    label: "Paradas sem movimentação (2+ dias)",
+                    items: pendenciasRadar.paradas,
+                    accent: "text-amber-600",
+                    border: "border-amber-200 border-l-[3px] border-l-amber-500 bg-amber-50/40",
+                  },
+                  {
+                    key: "ativas",
+                    label: "Em andamento / Abertas",
+                    items: pendenciasRadar.ativas,
+                    accent: "text-[#0284C7]",
+                    border: "border-slate-200 border-l-[3px] border-l-sky-500 bg-white",
+                  },
+                ] as const
+              )
+                .filter((g) => g.items.length > 0)
+                .map((grp) => (
+                  <div key={grp.key} className="space-y-1.5">
+                    <p
+                      className={`text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 px-0.5 ${grp.accent}`}
+                    >
+                      {grp.key === "atrasadas" && <AlertTriangle className="w-3 h-3" />}
+                      {grp.key === "paradas" && <Clock className="w-3 h-3" />}
+                      {grp.label} ({grp.items.length})
+                    </p>
+                    <div className="space-y-1.5">
+                      {grp.items.map((p) => (
+                        <div
+                          key={p.id}
+                          className={`rounded-xl border p-2.5 flex items-start justify-between gap-2 transition-all ${grp.border}`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOpenPendencias(false);
+                              onOpenPendencia?.(p.id);
+                            }}
+                            className="text-left min-w-0 flex-1"
+                          >
+                            <p className="text-xs font-bold text-slate-900 hover:text-[#0284C7] leading-snug">
+                              {p.titulo}
+                            </p>
+                            <p className="text-[10.5px] text-slate-500 mt-0.5">
+                              {p.cliente_nome || "Interna"}
+                              {p.sistema_sigla ? ` (${p.sistema_sigla})` : ""}
+                              {p.prazo ? ` • Prazo: ${formatDateBR(p.prazo)}` : ""}
+                            </p>
+                            {p.daysStale >= 2 && (
+                              <p className="text-[10px] font-bold text-amber-700 mt-0.5">
+                                Parada há {p.daysStale} dia{p.daysStale === 1 ? "" : "s"} sem movimentação
+                              </p>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => quickDonePendencia(p.id)}
+                            title="Marcar como concluída"
+                            className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-500 text-emerald-700 hover:text-white transition-colors shrink-0"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
       )}
 
       {/* Modal Flutuante de Atalhos Rápidos (mesmo padrão moderno de Ramais) */}

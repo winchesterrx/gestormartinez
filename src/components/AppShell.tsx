@@ -1254,8 +1254,15 @@ export function AppShell() {
           </form>
         </div>
       )}
-      {/* Botão Flutuante Moderno de Ramais Internos (em todas as telas) */}
-      <RamaisFloatingWidget user={user} />
+      {/* Dock Flutuante Moderno: Pendências + Atalhos + Ramais (em todas as telas) */}
+      <RamaisFloatingWidget
+        user={user}
+        onOpenPendencia={(pendId) => {
+          setAgendaOpenPendId(pendId);
+          setAgendaOpenViagemId(null);
+          setView("agenda");
+        }}
+      />
     </div>
   );
 }

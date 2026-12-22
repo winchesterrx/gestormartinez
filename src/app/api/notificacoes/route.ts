@@ -42,25 +42,28 @@ export async function GET() {
       query<{
         id: number;
         titulo: string;
-        prazo: string;
+        prazo: string | null;
         prioridade: string;
         responsavel_id: number | null;
         publica: number;
         participantes_json: string | null;
         cliente_nome: string | null;
         responsavel_nome: string | null;
+        atualizado_em: string;
       }>(`
         SELECT p.id, p.titulo, p.prazo, p.prioridade, p.responsavel_id, p.publica, p.participantes_json,
-               e.nome AS cliente_nome, t.nome AS responsavel_nome
+               e.nome AS cliente_nome, t.nome AS responsavel_nome, p.atualizado_em
         FROM pendencias p
         LEFT JOIN clientes c ON c.id = p.cliente_id
         LEFT JOIN entidades e ON e.id = c.entidade_id
         LEFT JOIN tecnicos t ON t.id = p.responsavel_id
         WHERE p.status NOT IN ('CONCLUIDA','CANCELADA')
-          AND p.prazo IS NOT NULL
-          AND p.prazo <= DATE_ADD(CURDATE(), INTERVAL 1 DAY)
-        ORDER BY p.prazo ASC
-        LIMIT 25
+          AND (
+            (p.prazo IS NOT NULL AND p.prazo <= DATE_ADD(CURDATE(), INTERVAL 1 DAY))
+            OR p.atualizado_em <= DATE_SUB(NOW(), INTERVAL 3 DAY)
+          )
+        ORDER BY p.prazo ASC, p.atualizado_em ASC
+        LIMIT 30
       `),
       query<{
         id: number;
@@ -140,7 +143,8 @@ export async function GET() {
       });
     }
 
-    // 2. Pendências vencidas / vencendo (respeitando visibilidade do técnico!)
+    // 2. Pendências vencidas, vencendo ou paradas sem movimentação há 3+ dias (lembrete diário!)
+    const nowMs = Date.now();
     for (const p of pendencias) {
       if (!isLeaderOrAdmin) {
         const isMine =
@@ -151,15 +155,33 @@ export async function GET() {
             p.participantes_json.includes(`"id":${auth.user.tecnicoId}`));
         if (!isMine) continue;
       }
-      const prazoStr = String(p.prazo).slice(0, 10);
-      const vencida = prazoStr < todayStr;
+      const prazoStr = p.prazo ? String(p.prazo).slice(0, 10) : null;
+      const vencida = Boolean(prazoStr && prazoStr < todayStr);
+      const venceEmBreve = Boolean(prazoStr && !vencida && prazoStr <= new Date(nowMs + 86400000).toISOString().slice(0, 10));
+      const daysStale = Math.floor((nowMs - new Date(p.atualizado_em).getTime()) / 86400000);
+
+      let tituloNotif = "";
+      let sev: NotificacaoItem["severidade"] = "ALERTA";
+      if (vencida) {
+        tituloNotif = `Pendência vencida: ${p.titulo}`;
+        sev = "URGENTE";
+      } else if (venceEmBreve) {
+        tituloNotif = `Pendência vence hoje/amanhã: ${p.titulo}`;
+        sev = "ALERTA";
+      } else if (daysStale >= 3) {
+        tituloNotif = `Sem movimentação há ${daysStale} dias: ${p.titulo}`;
+        sev = daysStale >= 7 ? "URGENTE" : "ALERTA";
+      } else {
+        continue;
+      }
+
       items.push({
         id: `pend-${p.id}`,
         referenciaId: p.id,
         tipoRef: "PENDENCIA",
         categoria: "PENDENCIA",
-        severidade: vencida ? "URGENTE" : "ALERTA",
-        titulo: `${vencida ? "Pendência vencida" : "Pendência vence hoje/amanhã"}: ${p.titulo}`,
+        severidade: sev,
+        titulo: tituloNotif,
         detalhe: [p.cliente_nome || "Interna", p.responsavel_nome || "Sem resp."].join(" • "),
         dataRef: prazoStr,
         targetView: "agenda",
