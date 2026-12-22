@@ -22,8 +22,84 @@
   }
 }
 
+/* Animação suave de entrada e saída dos subtextos rotativos no Hero */
+@keyframes cmPhraseIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(2px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes cmPhraseOut {
+  0% {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px);
+    filter: blur(2px);
+  }
+}
+
+@keyframes cmFloatSlow {
+  0%, 100% {
+    transform: translate(0px, 0px) scale(1);
+  }
+  50% {
+    transform: translate(12px, -10px) scale(1.06);
+  }
+}
+
+.cm-phrase-enter {
+  animation: cmPhraseIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.cm-phrase-exit {
+  animation: cmPhraseOut 0.32s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+.cm-orb-float {
+  animation: cmFloatSlow 9s ease-in-out infinite;
+}
+
+/* Textura sutil geométrica no Hero de boas-vindas */
+.cm-hero-grid {
+  background-image:
+    radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Cabeçalho do Mural e Cards de Orientação com suporte nativo Light + Dark */
+.cm-mural-header {
+  background: linear-gradient(90deg, rgba(238, 242, 255, 0.85) 0%, #ffffff 50%, rgba(240, 249, 255, 0.85) 100%);
+}
+html.dark .cm-mural-header {
+  background: linear-gradient(90deg, rgba(49, 46, 129, 0.35) 0%, #111827 50%, rgba(12, 74, 110, 0.35) 100%) !important;
+}
+
+.cm-orient-card {
+  background: linear-gradient(135deg, rgba(238, 242, 255, 0.75) 0%, #ffffff 55%, rgba(240, 249, 255, 0.65) 100%);
+}
+.cm-orient-card:hover {
+  background: linear-gradient(135deg, rgba(224, 231, 255, 0.85) 0%, #ffffff 50%, rgba(224, 242, 254, 0.85) 100%);
+}
+html.dark .cm-orient-card {
+  background: linear-gradient(135deg, rgba(49, 46, 129, 0.28) 0%, #162032 60%, rgba(12, 74, 110, 0.28) 100%) !important;
+}
+html.dark .cm-orient-card:hover {
+  background: linear-gradient(135deg, rgba(67, 56, 202, 0.35) 0%, #1e293b 60%, rgba(3, 105, 161, 0.32) 100%) !important;
+}
+
 main > * {
-  animation: cmFadeIn 0.18s ease-out;
+  animation: cmFadeIn 0.22s ease-out;
 }
 
 /* Scrollbar corporativa discreta */

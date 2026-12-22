@@ -6,14 +6,11 @@ import {
   GraduationCap,
   Users,
   BookOpen,
-  ExternalLink,
-  Bell,
   Server,
   Cloud,
   Database,
   AlertTriangle,
   ClipboardList,
-  HardDrive,
   KeyRound,
   Building2,
   ArrowRight,
@@ -28,6 +25,9 @@ import {
   Edit3,
   Check,
   ChevronRight,
+  Sparkles,
+  CalendarDays,
+  Compass,
 } from "lucide-react";
 import type {
   ActiveView,
@@ -77,6 +77,62 @@ const SYS_ICON: Record<string, React.ReactNode> = {
   SAS: <Users className="w-6 h-6" />,
   SBB: <BookOpen className="w-6 h-6" />,
 };
+
+const SYS_THEMES: Record<
+  string,
+  { grad: string; softBg: string; ring: string; pill: string }
+> = {
+  SIS: {
+    grad: "from-teal-600 via-teal-500 to-emerald-500",
+    softBg: "bg-teal-50/70 border-teal-200/80",
+    ring: "hover:border-teal-400 hover:shadow-teal-500/15",
+    pill: "bg-teal-100 text-teal-800",
+  },
+  SIE: {
+    grad: "from-blue-600 via-blue-500 to-sky-500",
+    softBg: "bg-blue-50/70 border-blue-200/80",
+    ring: "hover:border-blue-400 hover:shadow-blue-500/15",
+    pill: "bg-blue-100 text-blue-800",
+  },
+  SAS: {
+    grad: "from-orange-500 via-amber-500 to-yellow-500",
+    softBg: "bg-amber-50/70 border-amber-200/80",
+    ring: "hover:border-amber-400 hover:shadow-amber-500/15",
+    pill: "bg-amber-100 text-amber-800",
+  },
+  SBB: {
+    grad: "from-purple-600 via-violet-500 to-indigo-500",
+    softBg: "bg-purple-50/70 border-purple-200/80",
+    ring: "hover:border-purple-400 hover:shadow-purple-500/15",
+    pill: "bg-purple-100 text-purple-800",
+  },
+};
+
+const AVATAR_GRADIENTS = [
+  "from-sky-500 to-blue-700",
+  "from-teal-500 to-emerald-700",
+  "from-indigo-500 to-violet-700",
+  "from-amber-500 to-orange-600",
+  "from-cyan-500 to-sky-700",
+  "from-rose-500 to-pink-700",
+  "from-purple-500 to-indigo-700",
+];
+
+function getGreetingByHour(): string {
+  const h = new Date().getHours();
+  if (h < 12) return "Bom dia";
+  if (h < 18) return "Boa tarde";
+  return "Boa noite";
+}
+
+function getTodayLabelPT(): string {
+  const txt = new Intl.DateTimeFormat("pt-BR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  }).format(new Date());
+  return txt.charAt(0).toUpperCase() + txt.slice(1);
+}
 
 const AVISO_STYLES: Record<
   AvisoItem["tipo"],
@@ -140,6 +196,26 @@ export function DashboardView({
   // Modal de Leitura Interativa da Orientação (Passo a Passo com check visual)
   const [readingAviso, setReadingAviso] = useState<AvisoItem | null>(null);
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
+
+  // Subtextos rotativos animados no Hero de boas-vindas (ciclo limpo sem vazamento)
+  const [phraseIdx, setPhraseIdx] = useState(0);
+  const [phraseExiting, setPhraseExiting] = useState(false);
+
+  useEffect(() => {
+    let swapTimer: ReturnType<typeof setTimeout> | undefined;
+    const holdTimer = setTimeout(() => {
+      setPhraseExiting(true);
+      swapTimer = setTimeout(() => {
+        setPhraseIdx((prev) => prev + 1);
+        setPhraseExiting(false);
+      }, 330);
+    }, 4500);
+
+    return () => {
+      clearTimeout(holdTimer);
+      if (swapTimer) clearTimeout(swapTimer);
+    };
+  }, [phraseIdx]);
 
   function openNewMuralItem(cat: "AVISO" | "ORIENTACAO") {
     setEditingAvisoId(null);
@@ -260,34 +336,164 @@ export function DashboardView({
   const k = data.kpi;
   const avisos = data.avisos || [];
   const orientacoesKb = data.orientacoesKb || [];
+  const firstName = user.nome.trim().split(/\s+/)[0] || user.nome;
+
+  const rotatingPhrases = [
+    data.mensagemRotina,
+    `${k.municipios_unicos ?? 0} municípios únicos e ${k.clientes_ativos ?? 0} vínculos ativos centralizados sob gestão do setor.`,
+    "Consulte acessos protegidos, módulos por prefeitura e guias passo a passo em um único lugar.",
+    "Acompanhe viagens, encaixes da equipe e pendências no Radar sem perder nenhum prazo.",
+    (k.pendencias_abertas ?? 0) > 0
+      ? `Há ${k.pendencias_abertas} pendência(s) aberta(s) no setor — acompanhe no Calendário ou no Radar.`
+      : "Tudo em dia! Nenhuma pendência em atraso no momento.",
+  ];
+  const activePhraseIdx = phraseIdx % rotatingPhrases.length;
 
   return (
-    <div className="space-y-5 pb-14">
-      {/* TOPO COMPLETO: MURAL DE AVISOS & ORIENTAÇÕES (com cabeçalho azul-marinho institucional + rotina diária integrada) */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
-        <div className="bg-gradient-to-r from-[#0F294A] via-[#153661] to-[#0F294A] text-white px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/30 flex items-center justify-center shrink-0">
-              <Megaphone className="w-4 h-4 text-amber-300" />
+    <div className="space-y-6 pb-16">
+      {/* HERO DE BOAS-VINDAS COM COR, RESPIRO E SUBTEXTOS ANIMADOS (ENTRADA E SAÍDA) */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#0A1D37] via-[#0F2F5A] to-[#0B5580] text-white shadow-xl shadow-sky-950/20 border border-white/10">
+        {/* Textura de grade pontilhada + orbes luminosos animados no fundo */}
+        <div className="pointer-events-none absolute inset-0 cm-hero-grid opacity-35" />
+        <div className="pointer-events-none absolute -top-20 -right-16 w-80 h-80 rounded-full bg-sky-400/25 blur-3xl cm-orb-float" />
+        <div
+          className="pointer-events-none absolute -bottom-24 left-1/4 w-80 h-80 rounded-full bg-teal-400/20 blur-3xl cm-orb-float"
+          style={{ animationDelay: "3s" }}
+        />
+
+        <div className="relative p-6 sm:p-8 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
+          {/* Esquerda: Título principal fixo + subtextos rotativos animados */}
+          <div className="space-y-3.5 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 border border-white/20 text-[10.5px] font-bold tracking-wider uppercase text-sky-100 backdrop-blur-sm">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                Central de Gestão Técnica • Fiorilli | Martinez &amp; Carvalho
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-xs text-sky-100/85 font-medium">
+                <CalendarDays className="w-3.5 h-3.5 text-sky-300" />
+                {getTodayLabelPT()}
+              </span>
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-extrabold tracking-wide">
-                  Mural de Avisos &amp; Orientações
-                </h2>
-                <span className="hidden md:inline-block text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-white/10 text-sky-200">
-                  Suporte
+
+            <div>
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight text-white">
+                {getGreetingByHour()},{" "}
+                <span className="bg-gradient-to-r from-sky-300 via-cyan-200 to-emerald-200 bg-clip-text text-transparent">
+                  {firstName}
                 </span>
+                !
+              </h1>
+
+              {/* Subtexto animado (entra e sai suavemente trocando as frases) */}
+              <div className="mt-2.5 min-h-[36px] sm:min-h-[30px] flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-white/10 border border-white/15 backdrop-blur-sm overflow-hidden">
+                <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
+                <p
+                  key={activePhraseIdx}
+                  className={`text-xs sm:text-[13.5px] text-sky-50 font-medium leading-snug ${
+                    phraseExiting ? "cm-phrase-exit" : "cm-phrase-enter"
+                  }`}
+                >
+                  {rotatingPhrases[activePhraseIdx]}
+                </p>
               </div>
-              <p className="text-[11.5px] text-slate-300 truncate mt-0.5 flex items-center gap-1.5">
-                <Bell className="w-3 h-3 text-amber-300 shrink-0" />
-                <span className="truncate">{data.mensagemRotina}</span>
+            </div>
+
+            {/* Indicadores discretos das frases + atalho rápido para Agenda */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+              <div className="flex items-center gap-1.5">
+                {rotatingPhrases.map((_, idx) => (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => {
+                      setPhraseExiting(false);
+                      setPhraseIdx(idx);
+                    }}
+                    title={`Frase ${idx + 1}`}
+                    className={`h-1.5 rounded-full transition-all duration-300 ${
+                      idx === activePhraseIdx
+                        ? "w-8 bg-sky-300"
+                        : "w-2 bg-white/25 hover:bg-white/55"
+                    }`}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate("agenda")}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-[11.5px] font-bold text-white transition-all"
+              >
+                <Compass className="w-3.5 h-3.5 text-sky-300" />
+                Abrir Agenda &amp; Viagens
+                <ArrowRight className="w-3.5 h-3.5 text-sky-200" />
+              </button>
+            </div>
+          </div>
+
+          {/* Direita: 3 Mini-Cards Glassmorphism de Resumo Vivo */}
+          <div className="grid grid-cols-3 gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate("SIS")}
+              className="rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 px-4 py-3.5 text-center min-w-[100px] sm:min-w-[122px] transition-all"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                Municípios
+              </p>
+              <p className="text-2xl sm:text-3xl font-extrabold text-white tabular-nums mt-0.5">
+                {k.municipios_unicos ?? 0}
+              </p>
+              <p className="text-[10px] text-sky-100/80 mt-0.5">únicos atendidos</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate("acessos")}
+              className="rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/15 px-4 py-3.5 text-center min-w-[100px] sm:min-w-[122px] transition-all"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-teal-200">
+                Vínculos
+              </p>
+              <p className="text-2xl sm:text-3xl font-extrabold text-white tabular-nums mt-0.5">
+                {k.clientes_ativos ?? 0}
+              </p>
+              <p className="text-[10px] text-sky-100/80 mt-0.5">sistemas ativos</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate("pendencias")}
+              className="rounded-2xl bg-white/10 hover:bg-white/20 backdrop-blur-md border border-amber-300/30 px-4 py-3.5 text-center min-w-[100px] sm:min-w-[122px] transition-all"
+            >
+              <p className="text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                Pendências
+              </p>
+              <p className="text-2xl sm:text-3xl font-extrabold text-white tabular-nums mt-0.5">
+                {k.pendencias_abertas ?? 0}
+              </p>
+              <p className="text-[10px] text-amber-200 font-semibold mt-0.5">ver agora →</p>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* MURAL DE AVISOS & ORIENTAÇÕES (Largura Total com Cores e Respiro) */}
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
+        <div className="cm-mural-header px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-[#0284C7] text-white flex items-center justify-center shadow-sm shrink-0">
+              <Megaphone className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-extrabold text-[#0F294A]">
+                Mural de Avisos &amp; Orientações
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Comunicados da coordenação e guias passo a passo da equipe
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex bg-white/10 p-0.5 rounded-lg text-[11px] font-semibold">
+            <div className="inline-flex bg-slate-100 p-0.5 rounded-xl text-[11px] font-bold">
               {(
                 [
                   ["TODOS", "Todos"],
@@ -298,10 +504,10 @@ export function DashboardView({
                 <button
                   key={tabKey}
                   onClick={() => setMuralTab(tabKey)}
-                  className={`px-2.5 py-1 rounded-md transition-all ${
+                  className={`px-3 py-1 rounded-lg transition-all ${
                     muralTab === tabKey
                       ? "bg-white text-[#0F294A] shadow-sm"
-                      : "text-slate-200 hover:text-white"
+                      : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
                   {tabLabel}
@@ -317,13 +523,13 @@ export function DashboardView({
                       ? onOpenOrientacao("NEW")
                       : openNewMuralItem("ORIENTACAO")
                   }
-                  className="px-2.5 py-1.5 text-[11px] font-semibold bg-indigo-500 hover:bg-indigo-400 text-white rounded-lg flex items-center gap-1 shadow-sm"
+                  className="px-3 py-1.5 text-[11px] font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl flex items-center gap-1 shadow-sm transition-colors"
                 >
                   <ListChecks className="w-3.5 h-3.5" /> + Orientação
                 </button>
                 <button
                   onClick={() => openNewMuralItem("AVISO")}
-                  className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#0284C7] hover:bg-sky-500 text-white rounded-lg flex items-center gap-1 shadow-sm"
+                  className="px-3 py-1.5 text-[11px] font-bold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-xl flex items-center gap-1 shadow-sm transition-colors"
                 >
                   <Plus className="w-3.5 h-3.5" /> Novo Aviso
                 </button>
@@ -332,10 +538,10 @@ export function DashboardView({
           </div>
         </div>
 
-        {/* Corpo do Mural (Avisos + Orientações lado a lado em grid limpo) */}
-        <div className="p-4 bg-slate-50/60 space-y-3">
+        {/* Corpo do Mural com respiro */}
+        <div className="p-5 space-y-3.5">
           {(muralTab === "TODOS" || muralTab === "ORIENTACAO") && orientacoesKb.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
               {orientacoesKb.map((o) => (
                 <button
                   key={`kb-${o.id}`}
@@ -345,22 +551,27 @@ export function DashboardView({
                       ? onOpenOrientacao(o.id)
                       : onNavigate("conhecimento")
                   }
-                  className="text-left px-3.5 py-2.5 rounded-xl bg-white hover:bg-indigo-50/70 border border-slate-200/90 border-l-4 border-l-indigo-500 shadow-sm hover:shadow transition-all flex items-center justify-between gap-2 group"
+                  className="cm-orient-card text-left p-3.5 rounded-xl border border-indigo-200/80 hover:border-indigo-400 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition-all flex items-center justify-between gap-3 group"
                 >
-                  <div className="min-w-0">
-                    <p className="text-xs font-extrabold text-[#0F294A] group-hover:text-indigo-700 truncate">
-                      {o.titulo}
-                    </p>
-                    <p className="text-[10.5px] text-slate-500 mt-0.5 flex items-center gap-1.5">
-                      <span className="px-1.5 py-0.2 rounded bg-indigo-100 text-indigo-800 font-bold text-[9.5px]">
-                        {o.sistema_sigla || "GERAL"}
-                      </span>
-                      <span>{o.categoria}</span>
-                      <span>•</span>
-                      <span>{o.total_passos} passo{o.total_passos === 1 ? "" : "s"}</span>
-                    </p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                      <ListChecks className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-[#0F294A] group-hover:text-indigo-700 truncate">
+                        {o.titulo}
+                      </p>
+                      <p className="text-[10.5px] text-slate-500 mt-1 flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 font-bold text-[9.5px]">
+                          {o.sistema_sigla || "GERAL"}
+                        </span>
+                        <span className="font-semibold text-indigo-700">{o.categoria}</span>
+                        <span>•</span>
+                        <span>{o.total_passos} passos</span>
+                      </p>
+                    </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 shrink-0 group-hover:translate-x-0.5 transition-all" />
+                  <ChevronRight className="w-4 h-4 text-indigo-400 group-hover:text-indigo-600 shrink-0 group-hover:translate-x-0.5 transition-all" />
                 </button>
               ))}
             </div>
@@ -376,7 +587,7 @@ export function DashboardView({
 
             if (visibleAvisos.length === 0 && (muralTab === "AVISO" || orientacoesKb.length === 0)) {
               return (
-                <div className="border border-dashed border-slate-300 bg-white/70 rounded-xl p-4 text-center text-xs text-slate-500">
+                <div className="border border-dashed border-slate-300 bg-slate-50/70 rounded-xl p-5 text-center text-xs text-slate-500">
                   {muralTab === "ORIENTACAO"
                     ? "Nenhuma orientação cadastrada ainda."
                     : "Nenhum aviso publicado no momento. Clique em '+ Novo Aviso' para publicar comunicados ou imagens para a equipe."}
@@ -386,7 +597,7 @@ export function DashboardView({
             if (visibleAvisos.length === 0) return null;
 
             return (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
                 {visibleAvisos.map((av) => {
                   const st = AVISO_STYLES[av.tipo] || AVISO_STYLES.INFO;
                   const passos = av.passos || [];
@@ -396,7 +607,7 @@ export function DashboardView({
                       key={av.id}
                       className={`rounded-xl border ${
                         isOrientacao ? "border-indigo-200 bg-indigo-50/50" : `${st.border} ${st.bg}`
-                      } p-3.5 shadow-sm flex flex-col justify-between gap-2.5`}
+                      } p-4 shadow-sm flex flex-col justify-between gap-2.5`}
                     >
                       <div className="space-y-2">
                         <div className="flex items-start justify-between gap-2">
@@ -483,101 +694,130 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* 4 CARTÕES DOS SISTEMAS (com identidade de cor real — quebrando o visual todo branco) */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {data.sistemas.map((sys) => {
-          const ativos = sys.total_ativos ?? 0;
-          const web = sys.total_web ?? 0;
-          const webPct = ativos > 0 ? Math.round((web / ativos) * 100) : 0;
-          return (
-            <button
-              key={sys.id}
-              onClick={() => onNavigate(sys.sigla)}
-              className="group text-left bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col justify-between"
-            >
-              {/* Cabeçalho colorido do sistema */}
-              <div
-                className="px-4 py-3 text-white flex items-center justify-between gap-2"
-                style={{
-                  background: `linear-gradient(135deg, ${sys.cor}, ${sys.cor}dd)`,
-                }}
+      {/* 4 CARTÕES DOS SISTEMAS (Com Presença, Cor, Profundidade e Respiro) */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-xs font-extrabold text-[#0F294A] uppercase tracking-wider">
+            Sistemas Atendidos
+          </h2>
+          <span className="text-[11px] text-slate-500">
+            Clique em um sistema para abrir a matriz completa de municípios e módulos
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {data.sistemas.map((sys) => {
+            const ativos = sys.total_ativos ?? 0;
+            const web = sys.total_web ?? 0;
+            const webPct = ativos > 0 ? Math.round((web / ativos) * 100) : 0;
+            const theme = SYS_THEMES[sys.sigla] || SYS_THEMES.SIS;
+            return (
+              <button
+                key={sys.id}
+                onClick={() => onNavigate(sys.sigla)}
+                className={`group text-left bg-white rounded-2xl border border-slate-200/90 shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-200 overflow-hidden flex flex-col justify-between ${theme.ring}`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
-                    {SYS_ICON[sys.sigla] || <Building2 className="w-5 h-5" />}
+                {/* Cabeçalho colorido vibrante com gradiente + marca d'água */}
+                <div
+                  className={`relative px-5 py-4 text-white bg-gradient-to-br ${theme.grad} overflow-hidden`}
+                >
+                  <div className="pointer-events-none absolute -right-4 -bottom-4 opacity-15 scale-150">
+                    {SYS_ICON[sys.sigla] || <Building2 className="w-12 h-12" />}
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-sm font-extrabold leading-tight truncate">
-                      {sys.nome}
-                    </h3>
-                    <p className="text-[10.5px] text-white/85 truncate">{sys.descricao}</p>
-                  </div>
-                </div>
-                <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-black/20 shrink-0">
-                  {sys.sigla}
-                </span>
-              </div>
-
-              {/* Corpo com números e barra de proporção */}
-              <div className="p-4 space-y-2.5">
-                <div className="flex items-baseline justify-between">
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-3xl font-extrabold text-slate-900 tabular-nums">
-                      {ativos}
+                  <div className="relative flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm border border-white/25 flex items-center justify-center shrink-0 shadow-sm">
+                        {SYS_ICON[sys.sigla] || <Building2 className="w-5 h-5" />}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-base font-extrabold leading-tight truncate">
+                          {sys.nome}
+                        </h3>
+                        <p className="text-[11px] text-white/90 truncate mt-0.5">
+                          {sys.descricao}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="text-[10.5px] font-extrabold px-2.5 py-0.5 rounded-full bg-black/20 shrink-0">
+                      {sys.sigla}
                     </span>
-                    <span className="text-xs font-medium text-slate-500">ativos</span>
                   </div>
-                  <span
-                    className="text-xs font-bold flex items-center gap-1 group-hover:translate-x-0.5 transition-transform"
-                    style={{ color: sys.cor }}
-                  >
-                    Abrir <ArrowRight className="w-3.5 h-3.5" />
-                  </span>
                 </div>
 
-                <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                  <div
-                    className="h-full rounded-full transition-all"
-                    style={{ width: `${webPct}%`, backgroundColor: sys.cor }}
-                  />
-                </div>
+                {/* Corpo espaçoso com badges coloridos */}
+                <div className="p-5 space-y-3.5">
+                  <div className="flex items-baseline justify-between">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-3xl font-extrabold text-slate-900 tabular-nums">
+                        {ativos}
+                      </span>
+                      <span className="text-xs font-medium text-slate-500">municípios</span>
+                    </div>
+                    <span
+                      className="text-xs font-bold flex items-center gap-1 group-hover:translate-x-1 transition-transform"
+                      style={{ color: sys.cor }}
+                    >
+                      Abrir <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
 
-                <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-                  <span>Web: <strong className="text-slate-800">{web}</strong></span>
-                  <span>Desktop: <strong className="text-slate-800">{sys.total_desktop ?? 0}</strong></span>
-                  <span>DC: <strong className="text-slate-800">{sys.total_datacenter ?? 0}</strong></span>
+                  <div className="space-y-1.5">
+                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full bg-gradient-to-r ${theme.grad} transition-all duration-500`}
+                        style={{ width: `${webPct}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-1 text-[10.5px]">
+                      <span className={`px-2 py-0.5 rounded-md font-bold ${theme.pill}`}>
+                        Web: {web}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                        Desk: {sys.total_desktop ?? 0}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 font-semibold">
+                        DC: {sys.total_datacenter ?? 0}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
       </section>
 
-      {/* EQUIPE TÉCNICA (SEMPRE abaixo dos cartões dos sistemas) */}
-      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-extrabold text-[#0F294A] uppercase tracking-wider">
-            Equipe Técnica
-          </h2>
+      {/* EQUIPE TÉCNICA (Avatares coloridos únicos + respiro — SEMPRE abaixo dos cartões dos sistemas) */}
+      <section className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-5">
+        <div className="flex items-center justify-between mb-3.5">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-[#0284C7]" />
+            <h2 className="text-xs font-extrabold text-[#0F294A] uppercase tracking-wider">
+              Equipe Técnica
+            </h2>
+          </div>
           {(user.perfil === "ADMIN" || user.permissoes.gerenciar_usuarios) && (
             <button
               onClick={() => onNavigate("equipe")}
-              className="text-[11px] font-semibold text-[#0284C7] hover:underline"
+              className="text-xs font-semibold text-[#0284C7] hover:underline"
             >
               Gerenciar equipe →
             </button>
           )}
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2">
-          {data.tecnicos.map((tec) => {
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2.5">
+          {data.tecnicos.map((tec, idx) => {
             const canClick =
               user.perfil === "ADMIN" ||
               user.perfil === "LIDER" ||
               tec.id === user.tecnicoId;
             const pendCount = tec.pendencias_abertas ?? 0;
+            const avGrad = AVATAR_GRADIENTS[idx % AVATAR_GRADIENTS.length];
             const inner = (
               <>
-                <span className="w-8 h-8 rounded-full bg-[#0F294A] text-white text-[10.5px] font-bold flex items-center justify-center shrink-0">
+                <span
+                  className={`w-9 h-9 rounded-xl bg-gradient-to-br ${avGrad} text-white text-xs font-extrabold flex items-center justify-center shrink-0 shadow-sm`}
+                >
                   {tec.nome
                     .split(" ")
                     .map((p) => p[0])
@@ -588,13 +828,15 @@ export function DashboardView({
                   <p className="text-xs font-bold text-slate-800 leading-tight truncate">
                     {tec.nome}
                   </p>
-                  <p
-                    className={`text-[10px] mt-0.5 font-semibold ${
-                      pendCount > 0 ? "text-amber-600" : "text-slate-400"
+                  <span
+                    className={`inline-block mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                      pendCount > 0
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-slate-100 text-slate-500"
                     }`}
                   >
                     {pendCount} pend.
-                  </p>
+                  </span>
                 </div>
               </>
             );
@@ -603,7 +845,7 @@ export function DashboardView({
               return (
                 <div
                   key={tec.id}
-                  className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200/80 select-none"
+                  className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50/90 border border-slate-200/80 select-none"
                 >
                   {inner}
                 </div>
@@ -618,7 +860,7 @@ export function DashboardView({
                     ? onNavigate("agenda")
                     : onSelectTecnico(tec.id)
                 }
-                className="flex items-center gap-2 px-2.5 py-2 rounded-xl bg-slate-50 hover:bg-sky-50 border border-slate-200/80 hover:border-sky-300 transition-all text-left"
+                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50/90 hover:bg-sky-50 border border-slate-200/80 hover:border-sky-300 hover:shadow-sm transition-all text-left"
               >
                 {inner}
               </button>
@@ -627,45 +869,65 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* INDICADORES OPERACIONAIS (6 KPIs com cor e profundidade) */}
-      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      {/* INDICADORES OPERACIONAIS (6 KPIs com faixas de cor e contraste vivo) */}
+      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
         <KpiCard
-          icon={<Building2 className="w-4 h-4 text-[#0F294A]" />}
+          topBar="from-[#0F294A] to-sky-600"
+          iconBg="bg-slate-100 text-[#0F294A]"
+          icon={<Building2 className="w-4 h-4" />}
           label="Municípios Únicos"
           value={k.municipios_unicos ?? 0}
           sub={`${k.clientes_ativos ?? 0} vínculos ativos`}
         />
         <KpiCard
-          icon={<Cloud className="w-4 h-4 text-sky-600" />}
+          topBar="from-sky-500 to-cyan-400"
+          iconBg="bg-sky-100 text-sky-700"
+          icon={<Cloud className="w-4 h-4" />}
           label="Web / Desktop"
           value={`${k.sistemas_web ?? 0} / ${k.sistemas_desktop ?? 0}`}
           sub={`${k.clientes_inativos ?? 0} inativos`}
         />
         <KpiCard
-          icon={<Server className="w-4 h-4 text-indigo-600" />}
+          topBar="from-indigo-500 to-violet-500"
+          iconBg="bg-indigo-100 text-indigo-700"
+          icon={<Server className="w-4 h-4" />}
           label="DC Fiorilli / Próprio"
           value={`${k.data_center ?? 0} / ${k.servidor_proprio ?? 0}`}
           sub="Hospedagem ativa"
         />
         <KpiCard
-          icon={<Database className="w-4 h-4 text-teal-600" />}
+          topBar="from-teal-500 to-emerald-400"
+          iconBg="bg-teal-100 text-teal-700"
+          icon={<Database className="w-4 h-4" />}
           label="Firebird 5 / 3 / 2.5"
           value={`${k.fb_50 ?? 0} / ${k.fb_30 ?? 0} / ${k.fb_25 ?? 0}`}
           sub={`${k.fb_nao_informado ?? 0} a verificar`}
         />
         <KpiCard
-          icon={<KeyRound className="w-4 h-4 text-amber-600" />}
+          topBar="from-amber-500 to-orange-400"
+          iconBg="bg-amber-100 text-amber-700"
+          icon={<KeyRound className="w-4 h-4" />}
           label="Acessos Pendentes"
           value={k.acessos_pendentes ?? 0}
           sub="Aguardando validação"
           onClick={() => onNavigate("acessos")}
         />
         <KpiCard
+          topBar={
+            (k.pendencias_vencidas ?? 0) > 0
+              ? "from-red-500 to-rose-500"
+              : "from-emerald-500 to-teal-400"
+          }
+          iconBg={
+            (k.pendencias_vencidas ?? 0) > 0
+              ? "bg-red-100 text-red-700"
+              : "bg-emerald-100 text-emerald-700"
+          }
           icon={
             (k.pendencias_vencidas ?? 0) > 0 ? (
-              <AlertTriangle className="w-4 h-4 text-red-600" />
+              <AlertTriangle className="w-4 h-4" />
             ) : (
-              <ClipboardList className="w-4 h-4 text-emerald-600" />
+              <ClipboardList className="w-4 h-4" />
             )
           }
           label="Pendências Abertas"
@@ -1093,6 +1355,8 @@ export function DashboardView({
 
 function KpiCard({
   icon,
+  iconBg,
+  topBar,
   label,
   value,
   sub,
@@ -1100,6 +1364,8 @@ function KpiCard({
   onClick,
 }: {
   icon: React.ReactNode;
+  iconBg?: string;
+  topBar?: string;
   label: string;
   value: string | number;
   sub: string;
@@ -1110,30 +1376,35 @@ function KpiCard({
   return (
     <Tag
       onClick={onClick}
-      className={`text-left bg-white rounded-2xl border p-3.5 shadow-sm transition-all flex items-start gap-3 ${
+      className={`text-left bg-white rounded-2xl border overflow-hidden shadow-sm transition-all flex flex-col ${
         highlight ? "border-red-300 bg-red-50/40" : "border-slate-200/80"
-      } ${onClick ? "hover:border-[#0284C7] hover:shadow-md hover:-translate-y-0.5 cursor-pointer" : ""}`}
+      } ${
+        onClick ? "hover:border-[#0284C7] hover:shadow-md hover:-translate-y-0.5 cursor-pointer" : ""
+      }`}
     >
-      <div
-        className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
-          highlight ? "bg-red-100" : "bg-slate-100"
-        }`}
-      >
-        {icon}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wide truncate">
-          {label}
-        </div>
-        <div className="text-lg font-extrabold text-slate-900 tabular-nums leading-tight mt-0.5">
-          {value}
-        </div>
+      <div className={`h-1 w-full bg-gradient-to-r ${topBar || "from-slate-400 to-slate-500"}`} />
+      <div className="p-4 flex items-start gap-3">
         <div
-          className={`text-[10.5px] mt-0.5 truncate ${
-            highlight ? "text-red-600 font-semibold" : "text-slate-500"
+          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+            iconBg || (highlight ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-700")
           }`}
         >
-          {sub}
+          {icon}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wide truncate">
+            {label}
+          </div>
+          <div className="text-xl font-extrabold text-slate-900 tabular-nums leading-tight mt-0.5">
+            {value}
+          </div>
+          <div
+            className={`text-[10.5px] mt-0.5 truncate ${
+              highlight ? "text-red-600 font-semibold" : "text-slate-500"
+            }`}
+          >
+            {sub}
+          </div>
         </div>
       </div>
     </Tag>

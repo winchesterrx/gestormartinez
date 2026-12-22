@@ -4,17 +4,18 @@ import React from "react";
 
 export function DashboardSkeleton() {
   return (
-    <div className="space-y-5 animate-pulse">
-      <div className="h-20 rounded-2xl bg-slate-200/80" />
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="space-y-6 animate-pulse">
+      <div className="h-44 rounded-3xl bg-slate-200/80" />
+      <div className="h-28 rounded-2xl bg-slate-200/75" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         {[1, 2, 3, 4].map((i) => (
-          <div key={i} className="h-32 rounded-2xl bg-slate-200/70" />
+          <div key={i} className="h-44 rounded-2xl bg-slate-200/70" />
         ))}
       </div>
-      <div className="h-24 rounded-2xl bg-slate-200/70" />
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="h-28 rounded-2xl bg-slate-200/70" />
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
         {[1, 2, 3, 4, 5, 6].map((i) => (
-          <div key={i} className="h-20 rounded-xl bg-slate-200/70" />
+          <div key={i} className="h-24 rounded-2xl bg-slate-200/70" />
         ))}
       </div>
     </div>
