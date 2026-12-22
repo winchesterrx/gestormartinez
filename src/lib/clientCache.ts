@@ -78,13 +78,17 @@ export async function cachedFetch<T>(
 }
 
 /**
- * Pré-carrega URLs silenciosamente em segundo plano sem bloquear a UI.
+ * Pré-carrega URLs silenciosamente em segundo plano (sequencialmente, 1 por vez,
+ * para não sobrecarregar o limite de conexões simultâneas do MySQL na UOL Host).
  */
 export function prefetchUrls(urls: string[]): void {
   if (typeof window === "undefined") return;
-  for (const url of urls) {
-    if (!isCacheFresh(url)) {
-      void cachedFetch(url);
+  void (async () => {
+    for (const url of urls) {
+      if (!isCacheFresh(url)) {
+        await cachedFetch(url);
+        await new Promise((r) => setTimeout(r, 120));
+      }
     }
-  }
+  })();
 }
