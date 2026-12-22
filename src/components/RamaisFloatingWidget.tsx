@@ -23,6 +23,13 @@ import {
   ClipboardList,
   AlertTriangle,
   Clock,
+  Lock,
+  Globe,
+  Users,
+  MapPin,
+  Calendar,
+  User,
+  ArrowUpRight,
 } from "lucide-react";
 import type { AtalhoItem, UserSession } from "@/types";
 import { formatDateBR, normalizeText } from "@/lib/utils";
@@ -460,79 +467,111 @@ export function RamaisFloatingWidget({
         />
       )}
 
-      {/* Modal Flutuante: Radar Inteligente de Pendências (nunca some ao virar o mês!) */}
+      {/* Modal Flutuante: Radar Inteligente de Pendências (rico em cores, ícones e contraste) */}
       {openPendencias && (
-        <div className="fixed bottom-16 right-4 sm:right-5 z-50 w-[340px] sm:w-[400px] max-h-[78vh] bg-white rounded-2xl border border-slate-200/80 shadow-[0_24px_60px_-15px_rgba(15,41,74,0.28)] flex flex-col overflow-hidden">
-          <div className="px-4 pt-3.5 pb-3 border-b border-slate-100 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-indigo-50 border border-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
-                <ClipboardList className="w-4 h-4" />
+        <div className="fixed bottom-16 right-4 sm:right-5 z-50 w-[355px] sm:w-[430px] max-h-[80vh] bg-white rounded-2xl border border-slate-200/90 shadow-[0_24px_60px_-15px_rgba(15,41,74,0.35)] flex flex-col overflow-hidden">
+          {/* Cabeçalho colorido institucional */}
+          <div className="bg-gradient-to-r from-[#0F294A] via-[#173B6B] to-indigo-700 text-white px-4 py-3.5 space-y-2.5 shrink-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-white/15 border border-white/20 text-sky-200 flex items-center justify-center shrink-0">
+                  <ClipboardList className="w-4.5 h-4.5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-extrabold leading-tight">
+                    Radar de Pendências
+                  </h3>
+                  <p className="text-[10.5px] text-sky-200/90">
+                    Pendências abertas • nunca somem ao virar o mês
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-sm font-extrabold text-[#0F294A] leading-tight">
-                  Radar de Pendências ({pendenciasRadar.total})
-                </h3>
-                <p className="text-[11px] text-slate-400">
-                  Todas as suas pendências abertas — nunca somem ao virar o mês
-                </p>
+              <button
+                onClick={() => setOpenPendencias(false)}
+                className="p-1.5 rounded-lg hover:bg-white/15 text-slate-200"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Mini-indicadores coloridos de relance */}
+            <div className="grid grid-cols-3 gap-1.5 text-[10.5px] font-bold">
+              <div className="rounded-lg bg-red-500/20 border border-red-400/30 px-2 py-1 flex items-center justify-between">
+                <span className="text-red-200 flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3" /> Atrasadas
+                </span>
+                <span className="text-white">{pendenciasRadar.atrasadas.length}</span>
+              </div>
+              <div className="rounded-lg bg-amber-500/20 border border-amber-400/30 px-2 py-1 flex items-center justify-between">
+                <span className="text-amber-200 flex items-center gap-1">
+                  <Clock className="w-3 h-3" /> Paradas
+                </span>
+                <span className="text-white">{pendenciasRadar.paradas.length}</span>
+              </div>
+              <div className="rounded-lg bg-sky-500/20 border border-sky-400/30 px-2 py-1 flex items-center justify-between">
+                <span className="text-sky-200 flex items-center gap-1">
+                  <ClipboardList className="w-3 h-3" /> Abertas
+                </span>
+                <span className="text-white">{pendenciasRadar.ativas.length}</span>
               </div>
             </div>
-            <button
-              onClick={() => setOpenPendencias(false)}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-slate-700"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
 
-          <div className="px-3 pt-2.5 shrink-0">
-            <div className="grid grid-cols-3 bg-slate-100 p-0.5 rounded-lg text-[11px] font-semibold">
+          {/* Abas com ícones coloridos */}
+          <div className="px-3 pt-2.5 pb-1 bg-slate-50 border-b border-slate-200/80 shrink-0">
+            <div className="grid grid-cols-3 bg-slate-200/70 p-0.5 rounded-xl text-[11px] font-bold">
               <button
                 onClick={() => setRadarTab("MINHAS")}
-                className={`py-1 rounded-md transition-all ${
+                className={`py-1.5 rounded-lg flex items-center justify-center gap-1 transition-all ${
                   radarTab === "MINHAS"
                     ? "bg-white text-[#0F294A] shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
+                <Lock className="w-3 h-3 text-[#0284C7]" />
                 Minhas ({pendenciasRadar.minhasCount})
               </button>
               <button
                 onClick={() => setRadarTab("PUBLICAS")}
-                className={`py-1 rounded-md transition-all ${
+                className={`py-1.5 rounded-lg flex items-center justify-center gap-1 transition-all ${
                   radarTab === "PUBLICAS"
                     ? "bg-white text-emerald-700 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
+                <Globe className="w-3 h-3 text-emerald-600" />
                 Públicas ({pendenciasRadar.publicasCount})
               </button>
               {user.perfil === "ADMIN" || user.perfil === "LIDER" ? (
                 <button
                   onClick={() => setRadarTab("EQUIPE")}
-                  className={`py-1 rounded-md transition-all ${
+                  className={`py-1.5 rounded-lg flex items-center justify-center gap-1 transition-all ${
                     radarTab === "EQUIPE"
-                      ? "bg-white text-[#0F294A] shadow-sm"
+                      ? "bg-white text-indigo-700 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
+                  <Users className="w-3 h-3 text-indigo-600" />
                   Equipe ({pendenciasRadar.equipeCount})
                 </button>
               ) : (
-                <span className="py-1 text-center text-[10px] text-slate-400">
+                <span className="py-1.5 text-center text-[10px] text-slate-400">
                   Particular
                 </span>
               )}
             </div>
           </div>
 
-          <div className="p-3 space-y-3 overflow-y-auto flex-1">
+          {/* Lista rica com cores, badges de sistema/prioridade e ícones */}
+          <div className="p-3 space-y-3 overflow-y-auto flex-1 bg-slate-50/60">
             {pendenciasRadar.scopedTotal === 0 ? (
               <div className="text-center py-10 space-y-1.5">
-                <Check className="w-8 h-8 text-emerald-500 mx-auto" />
-                <p className="text-xs font-bold text-slate-700">Tudo em dia!</p>
+                <div className="w-11 h-11 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto">
+                  <Check className="w-6 h-6" />
+                </div>
+                <p className="text-xs font-extrabold text-slate-700">Tudo em dia!</p>
                 <p className="text-[11px] text-slate-400">
-                  Nenhuma pendência aberta ou parada no momento.
+                  Nenhuma pendência aberta nesta aba.
                 </p>
               </div>
             ) : (
@@ -542,73 +581,148 @@ export function RamaisFloatingWidget({
                     key: "atrasadas",
                     label: "Atrasadas / Vencidas",
                     items: pendenciasRadar.atrasadas,
-                    accent: "text-red-600",
-                    border: "border-red-200 border-l-[3px] border-l-red-500 bg-red-50/40",
+                    accent: "text-red-700 bg-red-100/80",
+                    border: "border-red-200 border-l-4 border-l-red-500 bg-white",
                   },
                   {
                     key: "paradas",
                     label: "Paradas sem movimentação (2+ dias)",
                     items: pendenciasRadar.paradas,
-                    accent: "text-amber-600",
-                    border: "border-amber-200 border-l-[3px] border-l-amber-500 bg-amber-50/40",
+                    accent: "text-amber-800 bg-amber-100/80",
+                    border: "border-amber-200 border-l-4 border-l-amber-500 bg-white",
                   },
                   {
                     key: "ativas",
                     label: "Em andamento / Abertas",
                     items: pendenciasRadar.ativas,
-                    accent: "text-[#0284C7]",
-                    border: "border-slate-200 border-l-[3px] border-l-sky-500 bg-white",
+                    accent: "text-sky-800 bg-sky-100/80",
+                    border: "border-sky-200 border-l-4 border-l-[#0284C7] bg-white",
                   },
                 ] as const
               )
                 .filter((g) => g.items.length > 0)
                 .map((grp) => (
-                  <div key={grp.key} className="space-y-1.5">
-                    <p
-                      className={`text-[10px] font-extrabold uppercase tracking-wider flex items-center gap-1 px-0.5 ${grp.accent}`}
+                  <div key={grp.key} className="space-y-2">
+                    <span
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wide ${grp.accent}`}
                     >
                       {grp.key === "atrasadas" && <AlertTriangle className="w-3 h-3" />}
                       {grp.key === "paradas" && <Clock className="w-3 h-3" />}
+                      {grp.key === "ativas" && <ClipboardList className="w-3 h-3" />}
                       {grp.label} ({grp.items.length})
-                    </p>
-                    <div className="space-y-1.5">
-                      {grp.items.map((p) => (
-                        <div
-                          key={p.id}
-                          className={`rounded-xl border p-2.5 flex items-start justify-between gap-2 transition-all ${grp.border}`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setOpenPendencias(false);
-                              onOpenPendencia?.(p.id);
-                            }}
-                            className="text-left min-w-0 flex-1"
+                    </span>
+
+                    <div className="space-y-2">
+                      {grp.items.map((p) => {
+                        const prioCls =
+                          p.prioridade === "URGENTE"
+                            ? "bg-red-600 text-white"
+                            : p.prioridade === "ALTA"
+                              ? "bg-orange-500 text-white"
+                              : p.prioridade === "NORMAL"
+                                ? "bg-sky-100 text-sky-800"
+                                : "bg-slate-100 text-slate-600";
+                        const sysCls =
+                          p.sistema_sigla === "SIS"
+                            ? "bg-teal-100 text-teal-800"
+                            : p.sistema_sigla === "SIE"
+                              ? "bg-blue-100 text-blue-800"
+                              : p.sistema_sigla === "SAS"
+                                ? "bg-amber-100 text-amber-800"
+                                : p.sistema_sigla === "SBB"
+                                  ? "bg-purple-100 text-purple-800"
+                                  : "bg-slate-100 text-slate-700";
+                        return (
+                          <div
+                            key={p.id}
+                            className={`rounded-xl border p-3 shadow-sm hover:shadow transition-all space-y-2 ${grp.border}`}
                           >
-                            <p className="text-xs font-bold text-slate-900 hover:text-[#0284C7] leading-snug">
+                            {/* Badges coloridos no topo do card */}
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold uppercase ${prioCls}`}
+                                >
+                                  {p.prioridade}
+                                </span>
+                                {p.sistema_sigla && (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[9.5px] font-extrabold ${sysCls}`}
+                                  >
+                                    {p.sistema_sigla}
+                                  </span>
+                                )}
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 text-[9.5px] font-bold">
+                                  {p.status.replace(/_/g, " ")}
+                                </span>
+                              </div>
+                              {p.publica && (
+                                <Globe className="w-3.5 h-3.5 text-emerald-600" />
+                              )}
+                            </div>
+
+                            {/* Título clicável */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOpenPendencias(false);
+                                onOpenPendencia?.(p.id);
+                              }}
+                              className="text-left block w-full text-xs font-extrabold text-[#0F294A] hover:text-[#0284C7] leading-snug"
+                            >
                               {p.titulo}
-                            </p>
-                            <p className="text-[10.5px] text-slate-500 mt-0.5">
-                              {p.cliente_nome || "Interna"}
-                              {p.sistema_sigla ? ` (${p.sistema_sigla})` : ""}
-                              {p.prazo ? ` • Prazo: ${formatDateBR(p.prazo)}` : ""}
-                            </p>
+                            </button>
+
+                            {/* Metadados com ícones */}
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-slate-600">
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin className="w-3 h-3 text-teal-600 shrink-0" />
+                                {p.cliente_nome || "Interna"}
+                              </span>
+                              {p.prazo && (
+                                <span className="inline-flex items-center gap-1 font-semibold">
+                                  <Calendar className="w-3 h-3 text-[#0284C7] shrink-0" />
+                                  {formatDateBR(p.prazo)}
+                                </span>
+                              )}
+                              {p.responsavel_nome && (
+                                <span className="inline-flex items-center gap-1">
+                                  <User className="w-3 h-3 text-indigo-500 shrink-0" />
+                                  {p.responsavel_nome.split(" ")[0]}
+                                </span>
+                              )}
+                            </div>
+
                             {p.daysStale >= 2 && (
-                              <p className="text-[10px] font-bold text-amber-700 mt-0.5">
+                              <div className="px-2 py-1 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-800 flex items-center gap-1">
+                                <Clock className="w-3 h-3 shrink-0" />
                                 Parada há {p.daysStale} dia{p.daysStale === 1 ? "" : "s"} sem movimentação
-                              </p>
+                              </div>
                             )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => quickDonePendencia(p.id)}
-                            title="Marcar como concluída"
-                            className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-500 text-emerald-700 hover:text-white transition-colors shrink-0"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ))}
+
+                            {/* Ações claras */}
+                            <div className="flex items-center justify-end gap-1.5 pt-1.5 border-t border-slate-100">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOpenPendencias(false);
+                                  onOpenPendencia?.(p.id);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 text-[#0284C7] text-[10.5px] font-bold inline-flex items-center gap-1 transition-colors"
+                              >
+                                Abrir <ArrowUpRight className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => quickDonePendencia(p.id)}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-bold inline-flex items-center gap-1 transition-colors"
+                              >
+                                <Check className="w-3 h-3" /> Concluir
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 ))
