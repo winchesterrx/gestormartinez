@@ -2,6 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import {
+  HeartPulse,
+  GraduationCap,
+  Users,
+  BookOpen,
   Server,
   Cloud,
   Database,
@@ -72,12 +76,48 @@ const SYS_PHOTO: Record<string, string> = {
   SBB: "/images/sys-biblioteca.jpg",
 };
 
-const SYS_ACCENT: Record<string, string> = {
-  SIS: "#0D9488",
-  SIE: "#2563EB",
-  SAS: "#D97706",
-  SBB: "#7C3AED",
+const SYS_ICON: Record<string, React.ReactNode> = {
+  SIS: <HeartPulse className="w-4 h-4" />,
+  SIE: <GraduationCap className="w-4 h-4" />,
+  SAS: <Users className="w-4 h-4" />,
+  SBB: <BookOpen className="w-4 h-4" />,
 };
+
+const SYS_VISUAL: Record<
+  string,
+  { color: string; maskBg: string; softBadge: string }
+> = {
+  SIS: {
+    color: "#0D9488",
+    maskBg: "rgba(13, 148, 136, 0.52)",
+    softBadge: "bg-teal-100 text-teal-800",
+  },
+  SIE: {
+    color: "#2563EB",
+    maskBg: "rgba(37, 99, 235, 0.50)",
+    softBadge: "bg-blue-100 text-blue-800",
+  },
+  SAS: {
+    color: "#D97706",
+    maskBg: "rgba(217, 119, 6, 0.52)",
+    softBadge: "bg-amber-100 text-amber-800",
+  },
+  SBB: {
+    color: "#7C3AED",
+    maskBg: "rgba(124, 58, 237, 0.52)",
+    softBadge: "bg-purple-100 text-purple-800",
+  },
+};
+
+const AVATAR_SOLIDS = [
+  "#0F294A",
+  "#0D9488",
+  "#2563EB",
+  "#D97706",
+  "#4F46E5",
+  "#0284C7",
+  "#7C3AED",
+];
 
 function getGreetingByHour(): string {
   const h = new Date().getHours();
@@ -429,11 +469,13 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* MURAL DE AVISOS & ORIENTAÇÕES (Limpo, sólido, editorial) */}
+      {/* MURAL DE AVISOS & ORIENTAÇÕES */}
       <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <Megaphone className="w-4 h-4 text-slate-500 shrink-0" />
+          <div className="flex items-center gap-3">
+            <span className="w-9 h-9 rounded-xl bg-[#0F294A] text-white flex items-center justify-center shrink-0">
+              <Megaphone className="w-4 h-4" />
+            </span>
             <div>
               <h2 className="text-sm font-bold text-slate-900">
                 Mural de Avisos &amp; Orientações
@@ -503,23 +545,27 @@ export function DashboardView({
                       ? onOpenOrientacao(o.id)
                       : onNavigate("conhecimento")
                   }
-                  className="text-left px-4 py-3 rounded-xl bg-slate-50 hover:bg-slate-100/90 border border-slate-200 border-l-[3px] border-l-[#0F294A] transition-colors flex items-center justify-between gap-3 group"
+                  className="text-left px-4 py-3 rounded-xl bg-slate-50 hover:bg-sky-50/70 border border-slate-200 hover:border-sky-300 border-l-[3px] border-l-[#0284C7] transition-all flex items-center justify-between gap-3 group"
                 >
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-900 group-hover:text-[#0284C7] truncate transition-colors">
-                      {o.titulo}
-                    </p>
-                    <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5">
-                      <span className="font-bold text-slate-700">
-                        {o.sistema_sigla || "GERAL"}
-                      </span>
-                      <span>·</span>
-                      <span>{o.categoria}</span>
-                      <span>·</span>
-                      <span>{o.total_passos} passos</span>
-                    </p>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-8 h-8 rounded-lg bg-sky-100 text-[#0284C7] flex items-center justify-center shrink-0">
+                      <ListChecks className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-900 group-hover:text-[#0284C7] truncate transition-colors">
+                        {o.titulo}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 font-bold text-[10px]">
+                          {o.sistema_sigla || "GERAL"}
+                        </span>
+                        <span className="font-semibold text-slate-700">{o.categoria}</span>
+                        <span>·</span>
+                        <span>{o.total_passos} passos</span>
+                      </p>
+                    </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-slate-700 shrink-0 transition-colors" />
+                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0284C7] group-hover:translate-x-0.5 shrink-0 transition-all" />
                 </button>
               ))}
             </div>
@@ -642,10 +688,10 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* 4 CARTÕES DOS SISTEMAS COM FOTOGRAFIA REAL (Sem gradientes artificiais) */}
+      {/* 4 CARTÕES DOS SISTEMAS COM FOTOGRAFIA REAL + MÁSCARA DA COR DE CADA SETOR */}
       <section className="space-y-3">
         <div className="flex items-center justify-between px-0.5">
-          <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+          <h2 className="text-xs font-extrabold text-[#0F294A] uppercase tracking-wider">
             Sistemas Atendidos
           </h2>
           <span className="text-[11px] text-slate-500">
@@ -658,77 +704,92 @@ export function DashboardView({
             const ativos = sys.total_ativos ?? 0;
             const web = sys.total_web ?? 0;
             const webPct = ativos > 0 ? Math.round((web / ativos) * 100) : 0;
-            const accentColor = SYS_ACCENT[sys.sigla] || sys.cor || "#0F294A";
+            const vis = SYS_VISUAL[sys.sigla] || SYS_VISUAL.SIS;
             const photoSrc = SYS_PHOTO[sys.sigla] || "/images/hero-escritorio.jpg";
             return (
               <button
                 key={sys.id}
                 onClick={() => onNavigate(sys.sigla)}
-                className="group text-left bg-white rounded-2xl border border-slate-200 hover:border-slate-300 shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col justify-between"
+                className="group text-left bg-white rounded-2xl border border-slate-200 hover:border-slate-300 shadow-sm hover:shadow-lg hover:-translate-y-0.5 transition-all overflow-hidden flex flex-col justify-between"
               >
-                {/* Capa fotográfica editorial limpa */}
-                <div className="relative h-32 w-full overflow-hidden bg-slate-100">
+                {/* Capa fotográfica real com máscara sólida da cor de cada sistema */}
+                <div
+                  className="relative h-32 w-full overflow-hidden bg-slate-200 border-b-[3px]"
+                  style={{ borderBottomColor: vis.color }}
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={photoSrc}
                     alt={sys.nome}
                     className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
                   />
-                  <span className="cm-hero-pill absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-bold tracking-wider uppercase">
-                    <span
-                      className="w-2 h-2 rounded-full"
-                      style={{ backgroundColor: accentColor }}
-                    />
-                    {sys.sigla}
-                  </span>
-                </div>
+                  {/* Máscara de cor característica do setor (suaviza levemente no hover) */}
+                  <div
+                    className="absolute inset-0 transition-opacity duration-300 group-hover:opacity-80"
+                    style={{ backgroundColor: vis.maskBg }}
+                  />
+                  {/* Véu escuro discreto para leitura nítida da sigla e nome na imagem */}
+                  <div className="absolute inset-0 bg-slate-950/25" />
 
-                {/* Conteúdo sóbrio e estruturado */}
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-base font-bold text-slate-900 leading-tight truncate">
+                  {/* Selo do setor + nome sobre a imagem */}
+                  <div className="absolute inset-0 p-3.5 flex flex-col justify-between text-white">
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="w-8 h-8 rounded-lg flex items-center justify-center text-white shadow-sm"
+                        style={{ backgroundColor: vis.color }}
+                      >
+                        {SYS_ICON[sys.sigla] || <Building2 className="w-4 h-4" />}
+                      </span>
+                      <span className="cm-hero-pill px-2.5 py-0.5 rounded-md text-[10.5px] font-extrabold tracking-wider uppercase">
+                        {sys.sigla}
+                      </span>
+                    </div>
+                    <div>
+                      <h3 className="text-base font-extrabold leading-tight drop-shadow-sm">
                         {sys.nome}
                       </h3>
-                      <p className="text-[11.5px] text-slate-500 truncate mt-0.5">
+                      <p className="text-[11px] text-white/90 truncate drop-shadow-sm">
                         {sys.descricao}
                       </p>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-slate-900 group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
+                  </div>
+                </div>
+
+                {/* Conteúdo com presença visual e contadores bem legíveis */}
+                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-3xl font-extrabold text-slate-900 tabular-nums">
+                        {ativos}
+                      </span>
+                      <span className="text-xs font-medium text-slate-500">municípios</span>
+                    </div>
+                    <span
+                      className="inline-flex items-center gap-1 text-xs font-bold group-hover:translate-x-0.5 transition-transform"
+                      style={{ color: vis.color }}
+                    >
+                      Abrir <ArrowRight className="w-3.5 h-3.5" />
+                    </span>
                   </div>
 
-                  <div className="space-y-2.5">
-                    <div className="flex items-baseline justify-between">
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="text-2xl font-bold text-slate-900 tabular-nums">
-                          {ativos}
-                        </span>
-                        <span className="text-xs text-slate-500">municípios</span>
-                      </div>
-                      <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                        {webPct}% web
-                      </span>
-                    </div>
-
-                    {/* Barra sólida limpa sem gradiente */}
-                    <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                  <div className="space-y-2">
+                    {/* Barra sólida limpa na cor do setor */}
+                    <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
                       <div
                         className="h-full rounded-full transition-all duration-500"
-                        style={{ width: `${webPct}%`, backgroundColor: accentColor }}
+                        style={{ width: `${webPct}%`, backgroundColor: vis.color }}
                       />
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-                      <span>
-                        Web <strong className="text-slate-800">{web}</strong>
+                    <div className="flex items-center justify-between text-[11px] pt-0.5">
+                      <span className={`px-2 py-0.5 rounded-md font-bold ${vis.softBadge}`}>
+                        Web {web}
                       </span>
-                      <span className="text-slate-300">·</span>
-                      <span>
-                        Desk <strong className="text-slate-800">{sys.total_desktop ?? 0}</strong>
+                      <span className="text-slate-600 font-medium">
+                        Desk <strong className="text-slate-900">{sys.total_desktop ?? 0}</strong>
                       </span>
-                      <span className="text-slate-300">·</span>
-                      <span>
-                        DC <strong className="text-slate-800">{sys.total_datacenter ?? 0}</strong>
+                      <span className="text-slate-600 font-medium">
+                        DC <strong className="text-slate-900">{sys.total_datacenter ?? 0}</strong>
                       </span>
                     </div>
                   </div>
@@ -739,37 +800,43 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* EQUIPE TÉCNICA (Visual uniforme e corporativo — sempre abaixo dos sistemas) */}
+      {/* EQUIPE TÉCNICA (Cores sólidas vivas, sem gradientes — sempre abaixo dos sistemas) */}
       <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-        <div className="flex items-center justify-between mb-3.5">
-          <h2 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-            Equipe Técnica
-          </h2>
+        <div className="flex items-center justify-between mb-4">
+          <div className="flex items-center gap-2.5">
+            <span className="w-7 h-7 rounded-lg bg-sky-100 text-[#0284C7] flex items-center justify-center">
+              <Users className="w-4 h-4" />
+            </span>
+            <h2 className="text-xs font-extrabold text-[#0F294A] uppercase tracking-wider">
+              Equipe Técnica
+            </h2>
+            <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10.5px] font-bold">
+              {data.tecnicos.length} membros
+            </span>
+          </div>
           {(user.perfil === "ADMIN" || user.permissoes.gerenciar_usuarios) && (
             <button
               onClick={() => onNavigate("equipe")}
-              className="text-xs font-semibold text-[#0284C7] hover:underline"
+              className="text-xs font-bold text-[#0284C7] hover:underline"
             >
               Gerenciar equipe →
             </button>
           )}
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-2.5">
-          {data.tecnicos.map((tec) => {
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7 gap-3">
+          {data.tecnicos.map((tec, idx) => {
             const canClick =
               user.perfil === "ADMIN" ||
               user.perfil === "LIDER" ||
               tec.id === user.tecnicoId;
             const pendCount = tec.pendencias_abertas ?? 0;
             const isMe = tec.id === user.tecnicoId;
+            const avatarBg = AVATAR_SOLIDS[idx % AVATAR_SOLIDS.length];
             const inner = (
               <>
                 <span
-                  className={`w-8 h-8 rounded-full text-[11px] font-bold flex items-center justify-center shrink-0 ${
-                    isMe
-                      ? "bg-[#0F294A] text-white"
-                      : "bg-slate-200 text-slate-700"
-                  }`}
+                  className="w-9 h-9 rounded-full text-white text-xs font-extrabold flex items-center justify-center shrink-0 shadow-sm"
+                  style={{ backgroundColor: avatarBg }}
                 >
                   {tec.nome
                     .split(" ")
@@ -778,17 +845,30 @@ export function DashboardView({
                     .join("")}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold text-slate-800 leading-tight truncate">
-                    {tec.nome}
-                  </p>
-                  <p className="mt-0.5 text-[10.5px] text-slate-500 flex items-center gap-1">
-                    {pendCount > 0 && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
-                    )}
-                    <span className={pendCount > 0 ? "font-semibold text-amber-700" : ""}>
+                  <div className="flex items-center gap-1">
+                    <p className="text-xs font-bold text-slate-900 leading-tight truncate">
+                      {tec.nome}
+                    </p>
+                  </div>
+                  <div className="mt-1 flex items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                        pendCount > 0
+                          ? "bg-amber-100 text-amber-800"
+                          : "bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          pendCount > 0 ? "bg-amber-500" : "bg-emerald-500"
+                        }`}
+                      />
                       {pendCount} pend.
                     </span>
-                  </p>
+                    {isMe && (
+                      <span className="text-[9.5px] font-bold text-[#0284C7]">Você</span>
+                    )}
+                  </div>
                 </div>
               </>
             );
@@ -797,7 +877,7 @@ export function DashboardView({
               return (
                 <div
                   key={tec.id}
-                  className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 select-none"
+                  className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 select-none"
                 >
                   {inner}
                 </div>
@@ -812,7 +892,11 @@ export function DashboardView({
                     ? onNavigate("agenda")
                     : onSelectTecnico(tec.id)
                 }
-                className="flex items-center gap-2.5 p-2.5 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200/80 hover:border-slate-300 transition-colors text-left"
+                className={`flex items-center gap-2.5 p-3 rounded-xl border transition-all text-left hover:shadow-sm hover:-translate-y-0.5 ${
+                  isMe
+                    ? "bg-sky-50/60 border-sky-300 hover:border-[#0284C7]"
+                    : "bg-slate-50/80 hover:bg-sky-50/50 border-slate-200 hover:border-sky-300"
+                }`}
               >
                 {inner}
               </button>
@@ -821,59 +905,73 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* INDICADORES OPERACIONAIS (Faixa métrica editorial unificada com divisórias limpas) */}
-      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-slate-200/80">
-          <KpiCell
-            icon={<Building2 className="w-4 h-4" />}
-            label="Municípios Únicos"
-            value={k.municipios_unicos ?? 0}
-            sub={`${k.clientes_ativos ?? 0} vínculos ativos`}
-          />
-          <KpiCell
-            icon={<Cloud className="w-4 h-4" />}
-            label="Web / Desktop"
-            value={`${k.sistemas_web ?? 0} / ${k.sistemas_desktop ?? 0}`}
-            sub={`${k.clientes_inativos ?? 0} inativos`}
-          />
-          <KpiCell
-            icon={<Server className="w-4 h-4" />}
-            label="DC Fiorilli / Próprio"
-            value={`${k.data_center ?? 0} / ${k.servidor_proprio ?? 0}`}
-            sub="Hospedagem ativa"
-          />
-          <KpiCell
-            icon={<Database className="w-4 h-4" />}
-            label="Firebird 5 / 3 / 2.5"
-            value={`${k.fb_50 ?? 0} / ${k.fb_30 ?? 0} / ${k.fb_25 ?? 0}`}
-            sub={`${k.fb_nao_informado ?? 0} a verificar`}
-          />
-          <KpiCell
-            icon={<KeyRound className="w-4 h-4" />}
-            label="Acessos Pendentes"
-            value={k.acessos_pendentes ?? 0}
-            sub="Aguardando validação"
-            onClick={() => onNavigate("acessos")}
-          />
-          <KpiCell
-            icon={
-              (k.pendencias_vencidas ?? 0) > 0 ? (
-                <AlertTriangle className="w-4 h-4 text-red-600" />
-              ) : (
-                <ClipboardList className="w-4 h-4" />
-              )
-            }
-            label="Pendências Abertas"
-            value={k.pendencias_abertas ?? 0}
-            sub={
-              (k.pendencias_vencidas ?? 0) > 0
-                ? `${k.pendencias_vencidas} vencida(s)`
-                : `${k.bases_teste_atencao ?? 0} base(s) teste p/ rev.`
-            }
-            highlight={(k.pendencias_vencidas ?? 0) > 0}
-            onClick={() => onNavigate("pendencias")}
-          />
-        </div>
+      {/* INDICADORES OPERACIONAIS (6 Cartões com cores sólidas limpas e destaque real) */}
+      <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3.5">
+        <KpiCard
+          barColor="#0F294A"
+          iconBg="bg-slate-200 text-[#0F294A]"
+          icon={<Building2 className="w-4 h-4" />}
+          label="Municípios Únicos"
+          value={k.municipios_unicos ?? 0}
+          sub={`${k.clientes_ativos ?? 0} vínculos ativos`}
+        />
+        <KpiCard
+          barColor="#0284C7"
+          iconBg="bg-sky-100 text-sky-700"
+          icon={<Cloud className="w-4 h-4" />}
+          label="Web / Desktop"
+          value={`${k.sistemas_web ?? 0} / ${k.sistemas_desktop ?? 0}`}
+          sub={`${k.clientes_inativos ?? 0} inativos`}
+        />
+        <KpiCard
+          barColor="#4F46E5"
+          iconBg="bg-indigo-100 text-indigo-700"
+          icon={<Server className="w-4 h-4" />}
+          label="DC Fiorilli / Próprio"
+          value={`${k.data_center ?? 0} / ${k.servidor_proprio ?? 0}`}
+          sub="Hospedagem ativa"
+        />
+        <KpiCard
+          barColor="#0D9488"
+          iconBg="bg-teal-100 text-teal-700"
+          icon={<Database className="w-4 h-4" />}
+          label="Firebird 5 / 3 / 2.5"
+          value={`${k.fb_50 ?? 0} / ${k.fb_30 ?? 0} / ${k.fb_25 ?? 0}`}
+          sub={`${k.fb_nao_informado ?? 0} a verificar`}
+        />
+        <KpiCard
+          barColor="#D97706"
+          iconBg="bg-amber-100 text-amber-700"
+          icon={<KeyRound className="w-4 h-4" />}
+          label="Acessos Pendentes"
+          value={k.acessos_pendentes ?? 0}
+          sub="Aguardando validação"
+          onClick={() => onNavigate("acessos")}
+        />
+        <KpiCard
+          barColor={(k.pendencias_vencidas ?? 0) > 0 ? "#DC2626" : "#059669"}
+          iconBg={
+            (k.pendencias_vencidas ?? 0) > 0
+              ? "bg-red-100 text-red-700"
+              : "bg-emerald-100 text-emerald-700"
+          }
+          icon={
+            (k.pendencias_vencidas ?? 0) > 0 ? (
+              <AlertTriangle className="w-4 h-4" />
+            ) : (
+              <ClipboardList className="w-4 h-4" />
+            )
+          }
+          label="Pendências Abertas"
+          value={k.pendencias_abertas ?? 0}
+          sub={
+            (k.pendencias_vencidas ?? 0) > 0
+              ? `${k.pendencias_vencidas} vencida(s)`
+              : `${k.bases_teste_atencao ?? 0} base(s) teste p/ rev.`
+          }
+          highlight={(k.pendencias_vencidas ?? 0) > 0}
+          onClick={() => onNavigate("pendencias")}
+        />
       </section>
 
       {/* Modal: Publicar Aviso com Texto e/ou Imagem (Admin / Líder) */}
@@ -1287,8 +1385,10 @@ export function DashboardView({
   );
 }
 
-function KpiCell({
+function KpiCard({
   icon,
+  iconBg,
+  barColor,
   label,
   value,
   sub,
@@ -1296,6 +1396,8 @@ function KpiCell({
   onClick,
 }: {
   icon: React.ReactNode;
+  iconBg: string;
+  barColor: string;
   label: string;
   value: string | number;
   sub: string;
@@ -1306,25 +1408,37 @@ function KpiCell({
   return (
     <Tag
       onClick={onClick}
-      className={`text-left px-4 py-4 transition-colors flex flex-col justify-between gap-1.5 ${
-        highlight ? "bg-red-50/40" : ""
-      } ${onClick ? "hover:bg-slate-50 cursor-pointer" : ""}`}
+      className={`text-left bg-white rounded-2xl border overflow-hidden shadow-sm transition-all flex items-stretch ${
+        highlight ? "border-red-300 bg-red-50/40" : "border-slate-200"
+      } ${
+        onClick
+          ? "hover:border-slate-300 hover:shadow-md hover:-translate-y-0.5 cursor-pointer"
+          : ""
+      }`}
     >
-      <div className="flex items-center justify-between gap-2 text-slate-400">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 truncate">
-          {label}
-        </span>
-        <span className="shrink-0">{icon}</span>
-      </div>
-      <div className="text-xl font-bold text-slate-900 tabular-nums leading-tight">
-        {value}
-      </div>
-      <div
-        className={`text-[11px] truncate ${
-          highlight ? "text-red-600 font-semibold" : "text-slate-500"
-        }`}
-      >
-        {sub}
+      {/* Faixa vertical sólida de cor (preservada no Light e Dark Mode, sem gradiente) */}
+      <div className="w-1.5 shrink-0" style={{ backgroundColor: barColor }} />
+      <div className="p-4 flex-1 min-w-0 flex items-start gap-3">
+        <div
+          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${iconBg}`}
+        >
+          {icon}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500 truncate">
+            {label}
+          </div>
+          <div className="text-xl font-extrabold text-slate-900 tabular-nums leading-tight mt-0.5">
+            {value}
+          </div>
+          <div
+            className={`text-[11px] mt-0.5 truncate ${
+              highlight ? "text-red-600 font-semibold" : "text-slate-500"
+            }`}
+          >
+            {sub}
+          </div>
+        </div>
       </div>
     </Tag>
   );
