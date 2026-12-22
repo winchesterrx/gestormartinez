@@ -796,6 +796,7 @@ export function PendenciasView({
   const [prazo, setPrazo] = useState("");
   const [chamado, setChamado] = useState("");
   const [publica, setPublica] = useState(false);
+  const [notificarEmail, setNotificarEmail] = useState(false);
   const [participanteIds, setParticipanteIds] = useState<number[]>([]);
 
   // Drag-and-Drop no Kanban
@@ -812,6 +813,7 @@ export function PendenciasView({
   const [edRespId, setEdRespId] = useState("");
   const [edChamado, setEdChamado] = useState("");
   const [edPublica, setEdPublica] = useState(false);
+  const [edNotificarEmail, setEdNotificarEmail] = useState(false);
   const [edPartIds, setEdPartIds] = useState<number[]>([]);
   const [edSaving, setEdSaving] = useState(false);
 
@@ -830,6 +832,7 @@ export function PendenciasView({
     setEdRespId(p.responsavel_id ? String(p.responsavel_id) : "");
     setEdChamado(p.numero_chamado || "");
     setEdPublica(Boolean(p.publica));
+    setEdNotificarEmail(false);
     setEdPartIds((p.participantes || []).map((m) => m.id));
     setTimelineEvents([]);
     const res = await fetch(`/api/pendencias/${p.id}/timeline`);
@@ -858,6 +861,7 @@ export function PendenciasView({
           numero_chamado: edChamado || null,
           publica: edPublica,
           participantes,
+          notificar_email: edNotificarEmail,
         }),
       });
       if (res.ok) {
@@ -937,6 +941,7 @@ export function PendenciasView({
         numero_chamado: chamado || null,
         publica,
         participantes,
+        notificar_email: notificarEmail,
       }),
     });
     if (res.ok) {
@@ -944,6 +949,7 @@ export function PendenciasView({
       setDescricao("");
       setChamado("");
       setPublica(false);
+      setNotificarEmail(false);
       setParticipanteIds([]);
       setShowForm(false);
       load();
@@ -1210,6 +1216,14 @@ export function PendenciasView({
               />
               <Globe className="w-3.5 h-3.5 text-emerald-600" />
               <span>Deixar pendência pública para toda a equipe visualizar</span>
+            </label>
+            <label className="flex items-center gap-2 text-xs text-[#0284C7] font-semibold cursor-pointer">
+              <input
+                type="checkbox"
+                checked={notificarEmail}
+                onChange={(e) => setNotificarEmail(e.target.checked)}
+              />
+              <span>Enviar aviso por e-mail (Webmail) para os demais técnicos vinculados</span>
             </label>
           </div>
 
@@ -1551,6 +1565,14 @@ export function PendenciasView({
                     />
                     <Globe className="w-3.5 h-3.5 text-emerald-600" />
                     Pendência pública (visível na aba Públicas para toda a equipe)
+                  </label>
+                  <label className="flex items-center gap-2 text-[11px] font-semibold text-[#0284C7] cursor-pointer pt-1 border-t border-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={edNotificarEmail}
+                      onChange={(e) => setEdNotificarEmail(e.target.checked)}
+                    />
+                    Enviar aviso por e-mail (Webmail) para os demais técnicos vinculados
                   </label>
                 </div>
 

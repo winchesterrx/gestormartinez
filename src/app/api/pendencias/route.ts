@@ -125,6 +125,7 @@ const createSchema = z.object({
     .default("ABERTA"),
   numero_chamado: z.string().max(60).nullable().optional(),
   observacoes: z.string().max(2000).nullable().optional(),
+  notificar_email: z.boolean().default(false),
 });
 
 export async function POST(req: NextRequest) {
@@ -205,30 +206,36 @@ export async function POST(req: NextRequest) {
     criadoPorNome: auth.user.nome,
   });
 
-  // Dispara e-mail automático para o Webmail vinculado de cada técnico na pendência
-  let cliInfo: { nome: string; sigla: string } | null = null;
-  if (d.cliente_id) {
-    cliInfo = await queryOne<{ nome: string; sigla: string }>(
-      `SELECT e.nome, s.sigla FROM clientes c
-       JOIN entidades e ON e.id = c.entidade_id
-       JOIN sistemas s ON s.id = c.sistema_id
-       WHERE c.id = ?`,
-      [d.cliente_id]
-    );
+  // Dispara e-mail apenas se o checkbox "notificar_email" estiver marcado,
+  // e NUNCA envia para o próprio usuário que criou a pendência!
+  const emailTecIds = Array.from(
+    new Set(targetTecIds.filter((tid) => tid !== auth.user.tecnicoId))
+  );
+  if (d.notificar_email && emailTecIds.length > 0) {
+    let cliInfo: { nome: string; sigla: string } | null = null;
+    if (d.cliente_id) {
+      cliInfo = await queryOne<{ nome: string; sigla: string }>(
+        `SELECT e.nome, s.sigla FROM clientes c
+         JOIN entidades e ON e.id = c.entidade_id
+         JOIN sistemas s ON s.id = c.sistema_id
+         WHERE c.id = ?`,
+        [d.cliente_id]
+      );
+    }
+    await sendPendenciaEmailToTeam({
+      tecnicoIds: emailTecIds,
+      titulo: d.titulo.trim(),
+      descricao: d.descricao || null,
+      prioridade: d.prioridade,
+      status: d.status,
+      prazo: d.prazo || null,
+      clienteNome: cliInfo?.nome || null,
+      sistemaSigla: cliInfo?.sigla || null,
+      numeroChamado: d.numero_chamado || null,
+      criadoPorNome: auth.user.nome,
+      isUpdate: false,
+    });
   }
-  await sendPendenciaEmailToTeam({
-    tecnicoIds: targetTecIds,
-    titulo: d.titulo.trim(),
-    descricao: d.descricao || null,
-    prioridade: d.prioridade,
-    status: d.status,
-    prazo: d.prazo || null,
-    clienteNome: cliInfo?.nome || null,
-    sistemaSigla: cliInfo?.sigla || null,
-    numeroChamado: d.numero_chamado || null,
-    criadoPorNome: auth.user.nome,
-    isUpdate: false,
-  });
 
   await logAudit({
     usuarioId: auth.user.id,
@@ -381,13 +388,16 @@ export async function PATCH(req: NextRequest) {
         criadoPorNome: auth.user.nome,
       });
 
-      if (body.status && body.status !== current.status) {
+      const emailTecIds = Array.from(
+        new Set(targetTecIds.filter((tid) => tid !== auth.user.tecnicoId))
+      );
+      if (Boolean(body.notificar_email) && emailTecIds.length > 0) {
         await sendPendenciaEmailToTeam({
-          tecnicoIds: targetTecIds,
+          tecnicoIds: emailTecIds,
           titulo: body.titulo || current.titulo,
           descricao: body.descricao !== undefined ? body.descricao : current.descricao,
           prioridade: body.prioridade || current.prioridade,
-          status: String(body.status),
+          status: String(body.status || current.status),
           prazo: body.prazo !== undefined ? body.prazo : current.prazo,
           numeroChamado:
             body.numero_chamado !== undefined ? body.numero_chamado : current.numero_chamado,

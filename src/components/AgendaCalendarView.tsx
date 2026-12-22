@@ -1998,6 +1998,7 @@ function PendenciaModal({
   );
   const [chamado, setChamado] = useState(item?.numero_chamado || "");
   const [publica, setPublica] = useState(Boolean(item?.publica));
+  const [notificarEmail, setNotificarEmail] = useState(false);
   const [participanteIds, setParticipanteIds] = useState<number[]>(
     (item?.participantes || []).map((m) => m.id)
   );
@@ -2066,6 +2067,7 @@ function PendenciaModal({
         numero_chamado: chamado || null,
         publica,
         participantes,
+        notificar_email: notificarEmail,
       };
       const res = await fetch("/api/pendencias", {
         method: mode === "edit" ? "PATCH" : "POST",
@@ -2229,6 +2231,18 @@ function PendenciaModal({
                 <Globe className="w-3.5 h-3.5 text-emerald-600" />
                 <span className="text-[11px] font-semibold text-slate-700">
                   Deixar pendência pública (visível para toda a equipe)
+                </span>
+              </label>
+
+              <label className="flex items-center gap-2 pt-1.5 border-t border-slate-200/80 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={notificarEmail}
+                  onChange={(e) => setNotificarEmail(e.target.checked)}
+                  className="rounded text-[#0284C7]"
+                />
+                <span className="text-[11px] font-semibold text-[#0284C7]">
+                  Enviar aviso por e-mail (Webmail) para os demais técnicos vinculados
                 </span>
               </label>
             </div>
