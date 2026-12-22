@@ -739,9 +739,12 @@ export function EquipeView({
   );
 }
 
-/* ==================== PENDÊNCIAS (LISTA + KANBAN) ==================== */
+/* ==================== PENDÊNCIAS (LISTA + KANBAN COM ESCOPO MINHAS / PÚBLICAS / EQUIPE) ==================== */
 interface PendenciaRow {
   id: number;
+  cliente_id?: number | null;
+  sistema_id?: number | null;
+  responsavel_id?: number | null;
   titulo: string;
   descricao: string | null;
   prioridade: string;
@@ -767,15 +770,21 @@ const PEND_STATUS = [
 ];
 
 export function PendenciasView({
+  user,
   tecnicos,
   sistemas,
 }: {
+  user?: UserSession;
   tecnicos: TecnicoItem[];
   sistemas: SistemaItem[];
 }) {
+  const isLeaderOrAdmin = user?.perfil === "ADMIN" || user?.perfil === "LIDER";
+
   const [items, setItems] = useState<PendenciaRow[]>([]);
   const [clientes, setClientes] = useState<ClienteRow[]>([]);
-  const [modo, setModo] = useState<"lista" | "kanban">("lista");
+  const [escopo, setEscopo] = useState<"MINHAS" | "PUBLICAS" | "EQUIPE">("MINHAS");
+  const [fTecnico, setFTecnico] = useState("TODOS");
+  const [modo, setModo] = useState<"lista" | "kanban">("kanban");
   const [showForm, setShowForm] = useState(false);
 
   const [titulo, setTitulo] = useState("");
@@ -793,8 +802,19 @@ export function PendenciasView({
   const [draggingId, setDraggingId] = useState<number | null>(null);
   const [dragOverCol, setDragOverCol] = useState<string | null>(null);
 
-  // Modal de Linha do Tempo
+  // Modal Completo: Detalhes + Edição + Linha do Tempo
   const [timelineTarget, setTimelineTarget] = useState<PendenciaRow | null>(null);
+  const [edTitulo, setEdTitulo] = useState("");
+  const [edDesc, setEdDesc] = useState("");
+  const [edStatus, setEdStatus] = useState("ABERTA");
+  const [edPrio, setEdPrio] = useState("NORMAL");
+  const [edPrazo, setEdPrazo] = useState("");
+  const [edRespId, setEdRespId] = useState("");
+  const [edChamado, setEdChamado] = useState("");
+  const [edPublica, setEdPublica] = useState(false);
+  const [edPartIds, setEdPartIds] = useState<number[]>([]);
+  const [edSaving, setEdSaving] = useState(false);
+
   const [timelineEvents, setTimelineEvents] = useState<
     { id: number; usuario_nome: string; tipo: string; mensagem: string; criado_em: string }[]
   >([]);
@@ -802,9 +822,71 @@ export function PendenciasView({
 
   async function openTimeline(p: PendenciaRow) {
     setTimelineTarget(p);
+    setEdTitulo(p.titulo);
+    setEdDesc(p.descricao || "");
+    setEdStatus(p.status);
+    setEdPrio(p.prioridade);
+    setEdPrazo(p.prazo ? String(p.prazo).slice(0, 10) : "");
+    setEdRespId(p.responsavel_id ? String(p.responsavel_id) : "");
+    setEdChamado(p.numero_chamado || "");
+    setEdPublica(Boolean(p.publica));
+    setEdPartIds((p.participantes || []).map((m) => m.id));
     setTimelineEvents([]);
     const res = await fetch(`/api/pendencias/${p.id}/timeline`);
     if (res.ok) setTimelineEvents((await res.json()).eventos || []);
+  }
+
+  async function savePendenciaDetails(e: React.FormEvent) {
+    e.preventDefault();
+    if (!timelineTarget) return;
+    setEdSaving(true);
+    try {
+      const participantes = tecnicos
+        .filter((t) => edPartIds.includes(t.id) && String(t.id) !== edRespId)
+        .map((t) => ({ id: t.id, nome: t.nome }));
+      const res = await fetch("/api/pendencias", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: timelineTarget.id,
+          titulo: edTitulo,
+          descricao: edDesc || null,
+          status: edStatus,
+          prioridade: edPrio,
+          prazo: edPrazo || null,
+          responsavel_id: edRespId ? Number(edRespId) : null,
+          numero_chamado: edChamado || null,
+          publica: edPublica,
+          participantes,
+        }),
+      });
+      if (res.ok) {
+        invalidateCache("/api/pendencias");
+        setTimelineTarget(null);
+        load();
+      }
+    } finally {
+      setEdSaving(false);
+    }
+  }
+
+  async function deletePendenciaModal() {
+    if (!timelineTarget || !confirm("Excluir esta pendência definitivamente?")) return;
+    await fetch(`/api/pendencias?id=${timelineTarget.id}`, { method: "DELETE" });
+    invalidateCache("/api/pendencias");
+    setTimelineTarget(null);
+    load();
+  }
+
+  async function assumirPendencia(id: number) {
+    if (!user?.tecnicoId) return;
+    await fetch("/api/pendencias", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, responsavel_id: user.tecnicoId }),
+    });
+    invalidateCache("/api/pendencias");
+    load();
   }
 
   async function postTimeline(e: React.FormEvent) {
@@ -884,27 +966,102 @@ export function PendenciasView({
     p.status !== "CANCELADA" &&
     new Date(p.prazo) < new Date(new Date().toDateString());
 
+  const myTecId = user?.tecnicoId;
+  const minhasCount = items.filter(
+    (p) =>
+      p.status !== "CONCLUIDA" &&
+      p.status !== "CANCELADA" &&
+      (!myTecId ||
+        p.responsavel_id === myTecId ||
+        (p.participantes || []).some((m) => m.id === myTecId))
+  ).length;
+  const publicasCount = items.filter(
+    (p) => Boolean(p.publica) && p.status !== "CONCLUIDA" && p.status !== "CANCELADA"
+  ).length;
+
+  const visibleItems = items.filter((p) => {
+    if (escopo === "MINHAS") {
+      if (!myTecId) return true;
+      return (
+        p.responsavel_id === myTecId ||
+        (p.participantes || []).some((m) => m.id === myTecId)
+      );
+    }
+    if (escopo === "PUBLICAS") {
+      return Boolean(p.publica);
+    }
+    if (escopo === "EQUIPE" && fTecnico !== "TODOS") {
+      const tecNum = Number(fTecnico);
+      return (
+        p.responsavel_id === tecNum ||
+        (p.participantes || []).some((m) => m.id === tecNum)
+      );
+    }
+    return true;
+  });
+
   return (
     <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
-            <ClipboardList className="w-5 h-5 text-[#0284C7]" /> Gestão de Pendências
+      <div className="bg-white rounded-xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h2 className="text-base font-bold text-[#0F294A] flex items-center gap-2">
+            <ClipboardList className="w-5 h-5 text-[#0284C7]" /> Pendências
           </h2>
-          <p className="text-xs text-slate-500">
-            Acompanhamento de demandas internas e referência de chamados do Gestor Fiorilli.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="flex border border-slate-300 rounded-lg overflow-hidden text-xs">
+
+          {/* Seletor de Escopo: Minhas (particular) | Públicas | Equipe */}
+          <div className="inline-flex bg-slate-100 p-0.5 rounded-lg text-[11px] font-semibold">
             <button
-              onClick={() => setModo("lista")}
-              className={`px-3 py-1.5 flex items-center gap-1 ${
-                modo === "lista" ? "bg-[#0F294A] text-white" : "bg-white text-slate-700"
+              onClick={() => setEscopo("MINHAS")}
+              className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                escopo === "MINHAS"
+                  ? "bg-white text-[#0F294A] shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
               }`}
             >
-              <List className="w-3.5 h-3.5" /> Lista
+              <Lock className="w-3 h-3 text-[#0284C7]" /> Minhas ({minhasCount})
             </button>
+            <button
+              onClick={() => setEscopo("PUBLICAS")}
+              className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                escopo === "PUBLICAS"
+                  ? "bg-white text-emerald-700 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Globe className="w-3 h-3 text-emerald-600" /> Públicas ({publicasCount})
+            </button>
+            {isLeaderOrAdmin && (
+              <button
+                onClick={() => setEscopo("EQUIPE")}
+                className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                  escopo === "EQUIPE"
+                    ? "bg-white text-indigo-700 shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                <Users className="w-3 h-3 text-indigo-600" /> Equipe
+              </button>
+            )}
+          </div>
+
+          {isLeaderOrAdmin && escopo === "EQUIPE" && (
+            <select
+              value={fTecnico}
+              onChange={(e) => setFTecnico(e.target.value)}
+              className="px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="TODOS">Todos os técnicos</option>
+              {tecnicos.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.nome}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex border border-slate-300 rounded-lg overflow-hidden text-xs">
             <button
               onClick={() => setModo("kanban")}
               className={`px-3 py-1.5 flex items-center gap-1 ${
@@ -913,10 +1070,18 @@ export function PendenciasView({
             >
               <LayoutGrid className="w-3.5 h-3.5" /> Kanban
             </button>
+            <button
+              onClick={() => setModo("lista")}
+              className={`px-3 py-1.5 flex items-center gap-1 ${
+                modo === "lista" ? "bg-[#0F294A] text-white" : "bg-white text-slate-700"
+              }`}
+            >
+              <List className="w-3.5 h-3.5" /> Lista
+            </button>
           </div>
           <button
             onClick={() => setShowForm((v) => !v)}
-            className="px-3.5 py-2 text-xs font-semibold bg-[#0284C7] text-white rounded-lg flex items-center gap-1.5"
+            className="px-3.5 py-1.5 text-xs font-semibold bg-[#0284C7] text-white rounded-lg flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" /> Nova Pendência
           </button>
@@ -1080,7 +1245,7 @@ export function PendenciasView({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {items.map((p) => (
+              {visibleItems.map((p) => (
                 <tr key={p.id} className={isOverdue(p) ? "bg-red-50/40" : ""}>
                   <td className="px-4 py-2.5">
                     <div className="font-bold text-slate-900 flex items-center gap-1.5">
@@ -1139,10 +1304,10 @@ export function PendenciasView({
                   </td>
                 </tr>
               ))}
-              {items.length === 0 && (
+              {visibleItems.length === 0 && (
                 <tr>
                   <td colSpan={6} className="p-8 text-center text-slate-500">
-                    Nenhuma pendência cadastrada.
+                    Nenhuma pendência nesta visualização.
                   </td>
                 </tr>
               )}
@@ -1152,7 +1317,7 @@ export function PendenciasView({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 overflow-x-auto">
           {["ABERTA", "EM_ANDAMENTO", "AGUARDANDO_CLIENTE", "CONCLUIDA"].map((col) => {
-            const colItems = items.filter((i) => i.status === col);
+            const colItems = visibleItems.filter((i) => i.status === col);
             const isOver = dragOverCol === col;
             return (
               <div
@@ -1214,9 +1379,23 @@ export function PendenciasView({
                     >
                       {p.titulo}
                     </button>
-                    <p className="text-[11px] text-slate-500">
-                      {p.cliente_nome || "Interna"} • {p.responsavel_nome || "Sem resp."}
-                    </p>
+                    {p.descricao && (
+                      <p className="text-[11px] text-slate-600 line-clamp-2">{p.descricao}</p>
+                    )}
+                    <div className="flex items-center justify-between gap-1 pt-1 border-t border-slate-100">
+                      <span className="text-[10.5px] text-slate-500 truncate">
+                        {p.cliente_nome || "Interna"} • {p.responsavel_nome?.split(" ")[0] || "Sem resp."}
+                      </span>
+                      {escopo === "PUBLICAS" && myTecId && p.responsavel_id !== myTecId && (
+                        <button
+                          type="button"
+                          onClick={() => assumirPendencia(p.id)}
+                          className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-bold shrink-0"
+                        >
+                          Assumir
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1225,55 +1404,213 @@ export function PendenciasView({
         </div>
       )}
 
-      {/* Modal de Linha do Tempo da Pendência */}
+      {/* Modal Completo: Detalhes + Edição + Linha do Tempo */}
       {timelineTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[85vh]">
-            <div className="bg-[#0F294A] text-white px-5 py-3.5 flex items-center justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="bg-[#0F294A] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
               <div>
                 <h3 className="text-sm font-bold flex items-center gap-1.5">
-                  <History className="w-4 h-4 text-sky-300" /> Linha do Tempo
+                  <ClipboardList className="w-4 h-4 text-sky-300" /> Detalhes e Linha do Tempo da Pendência
                 </h3>
-                <p className="text-[11px] text-slate-300 truncate max-w-sm">
-                  {timelineTarget.titulo}
+                <p className="text-[11px] text-slate-300">
+                  {timelineTarget.cliente_nome || "Demanda Interna"}
+                  {timelineTarget.sistema_sigla ? ` (${timelineTarget.sistema_sigla})` : ""}
                 </p>
               </div>
               <button onClick={() => setTimelineTarget(null)}>
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 flex-1 overflow-y-auto space-y-2.5 bg-slate-50/70">
-              {timelineEvents.length === 0 ? (
-                <p className="text-xs text-slate-400 text-center py-6">
-                  Nenhum evento registrado ainda.
-                </p>
-              ) : (
-                timelineEvents.map((ev) => (
-                  <div key={ev.id} className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs">
-                    <div className="flex justify-between text-[10px] mb-1">
-                      <span className="font-bold text-[#0F294A]">{ev.usuario_nome}</span>
-                      <span className="text-slate-400">{formatDateTimeBR(ev.criado_em)}</span>
-                    </div>
-                    <p className="text-slate-700 whitespace-pre-wrap">{ev.mensagem}</p>
+
+            <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
+              {/* Esquerda: Detalhes completos e edição */}
+              <form onSubmit={savePendenciaDetails} className="lg:col-span-7 p-5 space-y-3 text-xs">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Título *</label>
+                  <input
+                    required
+                    value={edTitulo}
+                    onChange={(e) => setEdTitulo(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl font-bold"
+                  />
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Status</label>
+                    <select
+                      value={edStatus}
+                      onChange={(e) => setEdStatus(e.target.value)}
+                      className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
+                    >
+                      {PEND_STATUS.map((st) => (
+                        <option key={st} value={st}>
+                          {st.replace(/_/g, " ")}
+                        </option>
+                      ))}
+                    </select>
                   </div>
-                ))
-              )}
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Prioridade</label>
+                    <select
+                      value={edPrio}
+                      onChange={(e) => setEdPrio(e.target.value)}
+                      className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
+                    >
+                      <option value="BAIXA">Baixa</option>
+                      <option value="NORMAL">Normal</option>
+                      <option value="ALTA">Alta</option>
+                      <option value="URGENTE">Urgente</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Prazo</label>
+                    <input
+                      type="date"
+                      value={edPrazo}
+                      onChange={(e) => setEdPrazo(e.target.value)}
+                      className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Responsável</label>
+                    <select
+                      value={edRespId}
+                      onChange={(e) => setEdRespId(e.target.value)}
+                      className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
+                    >
+                      <option value="">Sem responsável</option>
+                      {tecnicos.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.nome}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Chamado Fiorilli</label>
+                    <input
+                      value={edChamado}
+                      onChange={(e) => setEdChamado(e.target.value)}
+                      placeholder="Nº do chamado"
+                      className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Descrição / Detalhes</label>
+                  <textarea
+                    rows={4}
+                    value={edDesc}
+                    onChange={(e) => setEdDesc(e.target.value)}
+                    placeholder="Sem descrição detalhada..."
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-[#0F294A] mr-1">
+                      Participantes vinculados:
+                    </span>
+                    {tecnicos
+                      .filter((t) => String(t.id) !== edRespId)
+                      .map((t) => {
+                        const sel = edPartIds.includes(t.id);
+                        return (
+                          <button
+                            type="button"
+                            key={t.id}
+                            onClick={() =>
+                              setEdPartIds((prev) =>
+                                prev.includes(t.id)
+                                  ? prev.filter((x) => x !== t.id)
+                                  : [...prev, t.id]
+                              )
+                            }
+                            className={`px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${
+                              sel
+                                ? "bg-[#0284C7] text-white border-[#0284C7]"
+                                : "bg-white text-slate-700 border-slate-200"
+                            }`}
+                          >
+                            {t.nome}
+                          </button>
+                        );
+                      })}
+                  </div>
+                  <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700 cursor-pointer pt-1 border-t border-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={edPublica}
+                      onChange={(e) => setEdPublica(e.target.checked)}
+                    />
+                    <Globe className="w-3.5 h-3.5 text-emerald-600" />
+                    Pendência pública (visível na aba Públicas para toda a equipe)
+                  </label>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={deletePendenciaModal}
+                    className="px-3 py-1.5 text-red-600 hover:bg-red-50 rounded-lg font-semibold flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> Excluir
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={edSaving}
+                    className="px-4 py-1.5 bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-lg font-semibold disabled:opacity-60"
+                  >
+                    {edSaving ? "Salvando..." : "Salvar Alterações"}
+                  </button>
+                </div>
+              </form>
+
+              {/* Direita: Linha do Tempo */}
+              <div className="lg:col-span-5 flex flex-col justify-between bg-slate-50/70">
+                <div className="p-4 flex-1 overflow-y-auto space-y-2.5 max-h-[460px]">
+                  <p className="text-[11px] font-bold uppercase text-[#0F294A] flex items-center gap-1.5">
+                    <History className="w-3.5 h-3.5 text-[#0284C7]" /> Linha do Tempo ({timelineEvents.length})
+                  </p>
+                  {timelineEvents.length === 0 ? (
+                    <p className="text-xs text-slate-400 text-center py-6">
+                      Nenhum evento registrado ainda.
+                    </p>
+                  ) : (
+                    timelineEvents.map((ev) => (
+                      <div key={ev.id} className="bg-white border border-slate-200 rounded-lg p-2.5 text-xs">
+                        <div className="flex justify-between text-[10px] mb-1">
+                          <span className="font-bold text-[#0F294A]">{ev.usuario_nome}</span>
+                          <span className="text-slate-400">{formatDateTimeBR(ev.criado_em)}</span>
+                        </div>
+                        <p className="text-slate-700 whitespace-pre-wrap">{ev.mensagem}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <form onSubmit={postTimeline} className="p-3 border-t border-slate-200 flex gap-2 bg-white">
+                  <input
+                    value={timelineMsg}
+                    onChange={(e) => setTimelineMsg(e.target.value)}
+                    placeholder="Adicionar atualização..."
+                    className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!timelineMsg.trim()}
+                    className="px-3.5 py-1.5 bg-[#0284C7] text-white rounded-lg text-xs font-semibold flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Enviar
+                  </button>
+                </form>
+              </div>
             </div>
-            <form onSubmit={postTimeline} className="p-3 border-t border-slate-200 flex gap-2 bg-white">
-              <input
-                value={timelineMsg}
-                onChange={(e) => setTimelineMsg(e.target.value)}
-                placeholder="Registrar atualização na linha do tempo..."
-                className="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg"
-              />
-              <button
-                type="submit"
-                disabled={!timelineMsg.trim()}
-                className="px-3.5 py-1.5 bg-[#0284C7] text-white rounded-lg text-xs font-semibold flex items-center gap-1 disabled:opacity-50"
-              >
-                <Send className="w-3.5 h-3.5" /> Enviar
-              </button>
-            </form>
           </div>
         </div>
       )}

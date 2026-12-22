@@ -1101,7 +1101,7 @@ export function AppShell() {
             />
           )}
           {view === "pendencias" && (
-            <PendenciasView tecnicos={tecnicos} sistemas={sistemas} />
+            <PendenciasView user={user} tecnicos={tecnicos} sistemas={sistemas} />
           )}
           {view === "visitas" && (
             <VisitasView

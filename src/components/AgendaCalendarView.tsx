@@ -546,7 +546,19 @@ export function AgendaCalendarView({
               <Lock className="w-3 h-3 text-[#0284C7]" /> Minhas
             </button>
             <button
-              onClick={() => setEscopo("PUBLICAS")}
+              onClick={() => {
+                setEscopo("PUBLICAS");
+                // Se no mês atual não houver nenhuma pública, pula automaticamente para o mês da próxima pública!
+                const curYM = `${cursorDate.getFullYear()}-${String(cursorDate.getMonth() + 1).padStart(2, "0")}`;
+                const pubWithDate = pendencias
+                  .filter((p) => Boolean(p.publica) && p.prazo && p.status !== "CONCLUIDA")
+                  .sort((a, b) => String(a.prazo).localeCompare(String(b.prazo)));
+                const hasInCurMonth = pubWithDate.some((p) => String(p.prazo).startsWith(curYM));
+                if (!hasInCurMonth && pubWithDate[0]?.prazo) {
+                  const dt = new Date(`${String(pubWithDate[0].prazo).slice(0, 10)}T12:00:00`);
+                  if (!Number.isNaN(dt.getTime())) setCursorDate(dt);
+                }
+              }}
               title="Exibir pendências públicas da equipe"
               className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
                 escopo === "PUBLICAS"
