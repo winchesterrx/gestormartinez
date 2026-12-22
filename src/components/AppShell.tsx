@@ -235,8 +235,8 @@ export function AppShell() {
 
   async function loadBaseMetadata() {
     const [sRes, tRes] = await Promise.all([
-      fetch("/api/sistemas"),
-      fetch("/api/tecnicos"),
+      fetch("/api/sistemas", { cache: "no-store" }),
+      fetch("/api/tecnicos", { cache: "no-store" }),
     ]);
     if (sRes.ok) {
       const sd = await sRes.json();

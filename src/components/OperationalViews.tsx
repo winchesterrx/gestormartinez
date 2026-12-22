@@ -585,6 +585,7 @@ export function EquipeView({
         <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4 overflow-y-auto">
           <form
             onSubmit={handleSaveAccess}
+            autoComplete="off"
             className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl max-h-[92vh] flex flex-col overflow-hidden"
           >
             <div className="bg-[#0F294A] text-white px-5 py-4 flex items-center justify-between">
@@ -619,7 +620,10 @@ export function EquipeView({
                   E-mail Corporativo (Webmail para receber viagens e pendências)
                 </label>
                 <input
-                  type="email"
+                  type="text"
+                  inputMode="email"
+                  name="tecnico_webmail_contato"
+                  autoComplete="off"
                   value={edEmail}
                   onChange={(e) => setEdEmail(e.target.value)}
                   placeholder="ex.: gabrielsantos@martinez.inf.br"
@@ -635,6 +639,8 @@ export function EquipeView({
                   <input
                     required
                     disabled={Boolean(accessTarget.usuario_id)}
+                    name="tecnico_login_sistema"
+                    autoComplete="off"
                     value={edLogin}
                     onChange={(e) => setEdLogin(e.target.value)}
                     className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg disabled:bg-slate-100"
@@ -648,6 +654,8 @@ export function EquipeView({
                   </label>
                   <input
                     type="password"
+                    name="tecnico_nova_senha"
+                    autoComplete="new-password"
                     required={!accessTarget.usuario_id}
                     minLength={8}
                     value={edSenha}
