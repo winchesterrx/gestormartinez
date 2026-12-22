@@ -445,7 +445,7 @@ export function AgendaCalendarView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ id, status: newStatus }),
     });
-    loadAll();
+    loadAll(true);
   }
 
   const hasFilters =
@@ -1119,16 +1119,33 @@ export function AgendaCalendarView({
                 </span>
                 <div className="flex gap-2">
                   {isLeaderOrAdmin && (
-                    <button
-                      onClick={() => {
-                        const target = viagemView;
-                        setViagemView(null);
-                        setViagemForm({ mode: "edit", item: target });
-                      }}
-                      className="px-3.5 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#163A66] text-white font-semibold flex items-center gap-1.5"
-                    >
-                      <Edit3 className="w-3.5 h-3.5" /> Editar Viagem
-                    </button>
+                    <>
+                      <button
+                        onClick={async () => {
+                          if (!confirm("Excluir esta viagem da agenda?")) return;
+                          const res = await fetch(`/api/viagens?id=${viagemView.id}`, {
+                            method: "DELETE",
+                          });
+                          if (res.ok) {
+                            setViagemView(null);
+                            loadAll(true);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-semibold flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Excluir
+                      </button>
+                      <button
+                        onClick={() => {
+                          const target = viagemView;
+                          setViagemView(null);
+                          setViagemForm({ mode: "edit", item: target });
+                        }}
+                        className="px-3.5 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#163A66] text-white font-semibold flex items-center gap-1.5"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" /> Editar Viagem
+                      </button>
+                    </>
                   )}
                   <button
                     onClick={() => setViagemView(null)}
@@ -1154,7 +1171,7 @@ export function AgendaCalendarView({
           onClose={() => setViagemForm(null)}
           onSaved={() => {
             setViagemForm(null);
-            loadAll();
+            loadAll(true);
           }}
         />
       )}
@@ -1171,7 +1188,7 @@ export function AgendaCalendarView({
           onClose={() => setPendModal(null)}
           onSaved={() => {
             setPendModal(null);
-            loadAll();
+            loadAll(true);
           }}
         />
       )}
