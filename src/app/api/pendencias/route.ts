@@ -287,29 +287,75 @@ export async function PATCH(req: NextRequest) {
     params.push(id);
     await execute(`UPDATE pendencias SET ${fields.join(", ")} WHERE id = ?`, params);
 
-    // Linha do tempo automática quando muda status ou visibilidade/participantes
+    // Monta resumo detalhado de TUDO o que o usuário editou para registrar na Linha do Tempo
+    const changes: string[] = [];
     if (body.status && body.status !== current.status) {
-      await execute(
-        `INSERT INTO pendencias_timeline (pendencia_id, usuario_id, usuario_nome, tipo, mensagem)
-         VALUES (?, ?, ?, 'STATUS', ?)`,
-        [
-          id,
-          auth.user.id,
-          auth.user.nome,
-          `Moveu o status de ${current.status.replace(/_/g, " ")} → ${String(body.status).replace(/_/g, " ")}.`,
-        ]
+      changes.push(
+        `Status: ${current.status.replace(/_/g, " ")} → ${String(body.status).replace(/_/g, " ")}`
       );
-    } else if (body.publica !== undefined && Boolean(body.publica) !== Boolean(current.publica)) {
+    }
+    if (body.titulo !== undefined && String(body.titulo).trim() !== current.titulo) {
+      changes.push(`Título: "${current.titulo}" → "${String(body.titulo).trim()}"`);
+    }
+    if (body.prioridade !== undefined && body.prioridade !== current.prioridade) {
+      changes.push(`Prioridade: ${current.prioridade} → ${body.prioridade}`);
+    }
+    const oldPrazo = current.prazo ? String(current.prazo).slice(0, 10) : null;
+    const newPrazo = body.prazo === "" ? null : body.prazo ? String(body.prazo).slice(0, 10) : oldPrazo;
+    if (body.prazo !== undefined && newPrazo !== oldPrazo) {
+      changes.push(`Prazo: ${oldPrazo || "sem prazo"} → ${newPrazo || "sem prazo"}`);
+    }
+    if (body.descricao !== undefined && (body.descricao || null) !== (current.descricao || null)) {
+      changes.push("Descrição atualizada");
+    }
+    if (
+      body.numero_chamado !== undefined &&
+      (body.numero_chamado || null) !== (current.numero_chamado || null)
+    ) {
+      changes.push(`Chamado Fiorilli: ${body.numero_chamado || "removido"}`);
+    }
+    if (
+      body.responsavel_id !== undefined &&
+      Number(body.responsavel_id || 0) !== Number(current.responsavel_id || 0)
+    ) {
+      const novoTec = body.responsavel_id
+        ? await queryOne<{ nome: string }>("SELECT nome FROM tecnicos WHERE id = ?", [
+            Number(body.responsavel_id),
+          ])
+        : null;
+      changes.push(`Responsável → ${novoTec?.nome || "Sem responsável"}`);
+    }
+    if (body.publica !== undefined && Boolean(body.publica) !== Boolean(current.publica)) {
+      changes.push(body.publica ? "Visibilidade → Pública" : "Visibilidade → Privada");
+    }
+    if (Array.isArray(body.participantes)) {
+      const oldParts = parseParticipantes(current.participantes_json)
+        .map((p) => p.nome)
+        .sort()
+        .join(", ");
+      const newParts = body.participantes
+        .map((p: { nome: string }) => p.nome)
+        .sort()
+        .join(", ");
+      if (oldParts !== newParts) {
+        changes.push(`Participantes → ${newParts || "nenhum"}`);
+      }
+    }
+
+    if (changes.length > 0) {
+      const tipoEvento =
+        body.status && body.status !== current.status && changes.length === 1
+          ? "STATUS"
+          : "EDICAO";
       await execute(
         `INSERT INTO pendencias_timeline (pendencia_id, usuario_id, usuario_nome, tipo, mensagem)
-         VALUES (?, ?, ?, 'EDICAO', ?)`,
+         VALUES (?, ?, ?, ?, ?)`,
         [
           id,
           auth.user.id,
           auth.user.nome,
-          body.publica
-            ? "Alterou a pendência para PÚBLICA (visível para toda a equipe)."
-            : "Alterou a pendência para PRIVADA (visível apenas aos vinculados).",
+          tipoEvento,
+          `Alterou: ${changes.join(" • ")}.`,
         ]
       );
     }
@@ -323,29 +369,32 @@ export async function PATCH(req: NextRequest) {
       : parseParticipantes(current.participantes_json);
     for (const p of parts) targetTecIds.push(p.id);
 
-    if (body.status && body.status !== current.status) {
+    if (changes.length > 0) {
       await notifyTecnicos({
         tecnicoIds: targetTecIds,
         excludeUsuarioId: auth.user.id,
         tipo: "PENDENCIA_ATUALIZADA",
-        titulo: `Pendência atualizada: ${body.titulo || current.titulo}`,
-        mensagem: `${auth.user.nome} alterou o status para ${String(body.status).replace(/_/g, " ")}.`,
+        titulo: `Pendência editada: ${body.titulo || current.titulo}`,
+        mensagem: `${auth.user.nome} alterou: ${changes.join(" • ")}`,
         referenciaId: id,
         targetView: "agenda",
         criadoPorNome: auth.user.nome,
       });
 
-      await sendPendenciaEmailToTeam({
-        tecnicoIds: targetTecIds,
-        titulo: body.titulo || current.titulo,
-        descricao: body.descricao !== undefined ? body.descricao : current.descricao,
-        prioridade: body.prioridade || current.prioridade,
-        status: String(body.status),
-        prazo: body.prazo !== undefined ? body.prazo : current.prazo,
-        numeroChamado: body.numero_chamado !== undefined ? body.numero_chamado : current.numero_chamado,
-        criadoPorNome: auth.user.nome,
-        isUpdate: true,
-      });
+      if (body.status && body.status !== current.status) {
+        await sendPendenciaEmailToTeam({
+          tecnicoIds: targetTecIds,
+          titulo: body.titulo || current.titulo,
+          descricao: body.descricao !== undefined ? body.descricao : current.descricao,
+          prioridade: body.prioridade || current.prioridade,
+          status: String(body.status),
+          prazo: body.prazo !== undefined ? body.prazo : current.prazo,
+          numeroChamado:
+            body.numero_chamado !== undefined ? body.numero_chamado : current.numero_chamado,
+          criadoPorNome: auth.user.nome,
+          isUpdate: true,
+        });
+      }
     }
 
     await logAudit({
@@ -355,7 +404,7 @@ export async function PATCH(req: NextRequest) {
       entidade: "PENDENCIAS",
       registroId: id,
       campo: body.status ? "status" : "dados",
-      valorNovo: body.status || "Atualizado",
+      valorNovo: changes.join(" | ") || "Atualizado",
     });
   }
 
