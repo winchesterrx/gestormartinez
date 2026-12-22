@@ -486,9 +486,9 @@ export function AgendaCalendarView({
                 <button
                   key={k}
                   onClick={() => setFTipo(k)}
-                  className={`px-2 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors ${
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1.5 transition-all ${
                     fTipo === k
-                      ? "bg-[#0F294A] text-white"
+                      ? "bg-[#0284C7] text-white shadow-sm"
                       : "text-slate-600 hover:bg-slate-100"
                   }`}
                 >
@@ -640,37 +640,41 @@ export function AgendaCalendarView({
               return (
                 <div
                   key={cell.ymd}
-                  className={`min-h-[128px] p-2 flex flex-col gap-1.5 transition-colors ${
+                  className={`group min-h-[124px] p-2 flex flex-col gap-1.5 transition-colors hover:bg-sky-50/30 ${
                     !cell.inMonth
-                      ? "bg-slate-50/80 text-slate-400"
+                      ? "bg-slate-50/70 opacity-50"
                       : cell.isWeekend
-                        ? "bg-slate-50/35"
+                        ? "bg-slate-50/40"
                         : "bg-white"
-                  } ${isToday ? "ring-2 ring-inset ring-[#0284C7] bg-sky-50/30" : ""}`}
+                  } ${
+                    isToday
+                      ? "ring-2 ring-inset ring-[#0284C7] bg-sky-50/40"
+                      : ""
+                  }`}
                 >
                   <div className="flex items-center justify-between">
                     <span
-                      className={`text-xs font-extrabold ${
+                      className={`text-xs font-bold tabular-nums ${
                         isToday
-                          ? "bg-[#0284C7] text-white w-6 h-6 rounded-full flex items-center justify-center shadow-sm"
+                          ? "bg-[#0284C7] text-white w-6 h-6 rounded-full flex items-center justify-center shadow-sm shadow-sky-500/40"
                           : cell.inMonth
-                            ? "text-slate-800"
-                            : "text-slate-400"
+                            ? "text-slate-800 px-1"
+                            : "text-slate-400 px-1"
                       }`}
                     >
                       {cell.date.getDate()}
                     </span>
 
-                    <div className="flex items-center gap-0.5 opacity-30 hover:opacity-100 transition-opacity">
+                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                       {isLeaderOrAdmin && (
                         <button
                           onClick={() =>
                             setViagemForm({ mode: "create", defaultDate: cell.ymd })
                           }
                           title="Agendar viagem neste dia"
-                          className="p-1 rounded hover:bg-orange-100 text-orange-600"
+                          className="p-1 rounded-md hover:bg-orange-100 text-orange-500 transition-colors"
                         >
-                          <CarFront className="w-3 h-3" />
+                          <CarFront className="w-3.5 h-3.5" />
                         </button>
                       )}
                       <button
@@ -678,14 +682,14 @@ export function AgendaCalendarView({
                           setPendModal({ mode: "create", defaultDate: cell.ymd })
                         }
                         title="Nova pendência neste dia"
-                        className="p-1 rounded hover:bg-sky-100 text-sky-600"
+                        className="p-1 rounded-md hover:bg-sky-100 text-[#0284C7] transition-colors"
                       >
-                        <Plus className="w-3 h-3" />
+                        <Plus className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
 
-                  <div className="space-y-1 overflow-y-auto max-h-[96px] pr-0.5">
+                  <div className="space-y-1.5 overflow-y-auto max-h-[96px] pr-0.5">
                     {dayEvents.map((ev) => (
                       <EventPill
                         key={ev.uid}
@@ -1154,14 +1158,14 @@ function EventPill({
       <button
         onClick={onClick}
         title={`VIAGEM: ${ev.title} | Equipe: ${ev.subtitle}`}
-        className="w-full text-left px-2 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-sm text-[11px] leading-tight transition-all"
+        className="w-full text-left px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white shadow-sm shadow-orange-500/20 text-[11px] leading-tight transition-all"
       >
-        <div className="font-bold truncate flex items-center gap-1">
-          <CarFront className="w-3 h-3 shrink-0" />
+        <div className="font-bold truncate flex items-center gap-1.5">
+          <CarFront className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate">{ev.title}</span>
         </div>
-        <div className="text-[9.5px] text-orange-50 truncate mt-0.5 font-medium">
-          Equipe: {ev.subtitle}
+        <div className="text-[10px] text-orange-50/95 truncate mt-0.5 font-medium">
+          {ev.subtitle}
         </div>
       </button>
     );
@@ -1173,26 +1177,31 @@ function EventPill({
     ev.dateStr < todayYmd;
   const isDone = ev.kind === "PENDENCIA" && ev.status === "CONCLUIDA";
 
-  let colorCls = "bg-sky-50 text-sky-900 border-sky-200 hover:bg-sky-100";
+  let colorCls =
+    "bg-sky-50 text-sky-900 border-sky-200 border-l-[3px] border-l-sky-500 hover:bg-sky-100";
   if (ev.kind === "VISITA") {
-    colorCls = "bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100";
+    colorCls =
+      "bg-teal-50 text-teal-900 border-teal-200 border-l-[3px] border-l-teal-500 hover:bg-teal-100";
   } else if (ev.kind === "RETORNO") {
-    colorCls = "bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100";
+    colorCls =
+      "bg-purple-50 text-purple-900 border-purple-200 border-l-[3px] border-l-purple-500 hover:bg-purple-100";
   } else if (isDone) {
-    colorCls = "bg-emerald-50 text-emerald-800 border-emerald-200 line-through opacity-75";
+    colorCls =
+      "bg-emerald-50 text-emerald-800 border-emerald-200 border-l-[3px] border-l-emerald-500 line-through opacity-75";
   } else if (isOverdue || ev.prioridade === "URGENTE") {
-    colorCls = "bg-red-50 text-red-900 border-red-300 hover:bg-red-100";
+    colorCls =
+      "bg-red-50 text-red-900 border-red-300 border-l-[3px] border-l-red-500 hover:bg-red-100";
   }
 
   return (
     <button
       onClick={onClick}
       title={`${ev.title} — ${ev.subtitle}`}
-      className={`w-full text-left px-2 py-1 rounded-lg border text-[10.5px] leading-tight transition-colors ${colorCls}`}
+      className={`w-full text-left px-2 py-1.5 rounded-md border text-[11px] leading-tight transition-all ${colorCls}`}
     >
-      <div className="font-bold truncate flex items-center gap-1">
-        {ev.kind === "PENDENCIA" && <ClipboardList className="w-2.5 h-2.5 shrink-0" />}
-        {ev.kind === "VISITA" && <Briefcase className="w-2.5 h-2.5 shrink-0" />}
+      <div className="font-semibold truncate flex items-center gap-1.5">
+        {ev.kind === "PENDENCIA" && <ClipboardList className="w-3 h-3 shrink-0 opacity-80" />}
+        {ev.kind === "VISITA" && <Briefcase className="w-3 h-3 shrink-0 opacity-80" />}
         <span className="truncate">{ev.title}</span>
       </div>
       {expanded && (

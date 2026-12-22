@@ -214,7 +214,7 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
       <button
         onClick={() => setOpen((v) => !v)}
         title="Abrir lista de Ramais Internos"
-        className={`fixed top-[36%] right-0 z-40 group flex items-center gap-2 pl-3 pr-2.5 py-2.5 rounded-l-2xl border border-r-0 shadow-lg transition-all duration-200 ${
+        className={`fixed top-[36%] right-0 z-40 group flex items-center gap-2 pl-2.5 pr-3.5 py-2 rounded-l-2xl border border-r-0 shadow-lg transition-all duration-200 ${
           open
             ? "bg-[#0F294A] text-white border-slate-700"
             : "bg-white/95 backdrop-blur hover:bg-[#0F294A] text-[#0F294A] hover:text-white border-slate-200/90 hover:border-[#0F294A] shadow-slate-900/10"
