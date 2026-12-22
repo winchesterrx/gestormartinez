@@ -26,6 +26,9 @@ import {
   Check,
   ChevronRight,
   CalendarDays,
+  BellRing,
+  Search,
+  BookMarked,
 } from "lucide-react";
 import type {
   ActiveView,
@@ -137,31 +140,35 @@ function getTodayLabelPT(): string {
 
 const AVISO_STYLES: Record<
   AvisoItem["tipo"],
-  { border: string; bg: string; badge: string; label: string }
+  { border: string; bg: string; badge: string; label: string; accentHex: string }
 > = {
   INFO: {
     border: "border-sky-200",
     bg: "bg-sky-50/60",
-    badge: "bg-sky-600 text-white",
+    badge: "bg-[#0284C7] text-white",
     label: "Informativo",
+    accentHex: "#0284C7",
   },
   ALERTA: {
     border: "border-amber-300",
     bg: "bg-amber-50/70",
     badge: "bg-amber-500 text-white",
     label: "Atenção",
+    accentHex: "#D97706",
   },
   URGENTE: {
     border: "border-red-300",
     bg: "bg-red-50/70",
     badge: "bg-red-600 text-white",
     label: "Urgente",
+    accentHex: "#DC2626",
   },
   SUCESSO: {
     border: "border-emerald-300",
     bg: "bg-emerald-50/70",
     badge: "bg-emerald-600 text-white",
     label: "Novidade",
+    accentHex: "#059669",
   },
 };
 
@@ -180,7 +187,7 @@ export function DashboardView({
 
   // Modal de Novo/Editar Aviso ou Orientação Passo a Passo (Admin / Líder)
   const canPostAviso = user.perfil === "ADMIN" || user.perfil === "LIDER";
-  const [muralTab, setMuralTab] = useState<"TODOS" | "AVISO" | "ORIENTACAO">("TODOS");
+  const [orientSearch, setOrientSearch] = useState("");
   const [showAvisoModal, setShowAvisoModal] = useState(false);
   const [editingAvisoId, setEditingAvisoId] = useState<number | null>(null);
   const [avCategoria, setAvCategoria] = useState<"AVISO" | "ORIENTACAO">("AVISO");
@@ -335,8 +342,28 @@ export function DashboardView({
   }
 
   const k = data.kpi;
-  const avisos = data.avisos || [];
+  const avisosAll = data.avisos || [];
+  const onlyAvisos = avisosAll.filter(
+    (av) => av.categoria !== "ORIENTACAO" && (!av.passos || av.passos.length === 0)
+  );
+  const legacyOrientacoes = avisosAll.filter(
+    (av) => av.categoria === "ORIENTACAO" || (av.passos && av.passos.length > 0)
+  );
   const orientacoesKb = data.orientacoesKb || [];
+  const totalOrientacoes = orientacoesKb.length + legacyOrientacoes.length;
+  const hasUrgentAviso = onlyAvisos.some((a) => a.tipo === "URGENTE");
+  const orientQuery = orientSearch.trim().toLowerCase();
+  const filteredOrientKb = orientQuery
+    ? orientacoesKb.filter(
+        (o) =>
+          o.titulo.toLowerCase().includes(orientQuery) ||
+          o.categoria.toLowerCase().includes(orientQuery) ||
+          (o.sistema_sigla || "").toLowerCase().includes(orientQuery)
+      )
+    : orientacoesKb;
+  const filteredLegacyOrient = orientQuery
+    ? legacyOrientacoes.filter((av) => av.titulo.toLowerCase().includes(orientQuery))
+    : legacyOrientacoes;
   const firstName = user.nome.trim().split(/\s+/)[0] || user.nome;
 
   const rotatingPhrases = [
@@ -469,169 +496,148 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* MURAL DE AVISOS & ORIENTAÇÕES */}
-      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="w-9 h-9 rounded-xl bg-[#0F294A] text-white flex items-center justify-center shrink-0">
-              <Megaphone className="w-4 h-4" />
-            </span>
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Mural de Avisos &amp; Orientações
-              </h2>
-              <p className="text-[11px] text-slate-500">
-                Comunicados internos e procedimentos passo a passo da equipe
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <div className="inline-flex bg-slate-100 p-0.5 rounded-lg text-[11px] font-semibold">
-              {(
-                [
-                  ["TODOS", "Todos"],
-                  ["AVISO", `Avisos (${avisos.length})`],
-                  ["ORIENTACAO", `Orientações (${orientacoesKb.length})`],
-                ] as const
-              ).map(([tabKey, tabLabel]) => (
-                <button
-                  key={tabKey}
-                  onClick={() => setMuralTab(tabKey)}
-                  className={`px-3 py-1 rounded-md transition-colors ${
-                    muralTab === tabKey
-                      ? "bg-white text-slate-900 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {tabLabel}
-                </button>
-              ))}
+      {/* BLOCO DUPLO INDEPENDENTE: QUADRO DE AVISOS (PROTAGONISTA 7 COLS) + ORIENTAÇÕES & GUIAS (5 COLS) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        {/* BLOCO 1 — QUADRO DE AVISOS (Destaque principal da coordenação) */}
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+          {/* Cabeçalho forte em azul-marinho institucional com selo âmbar */}
+          <div className="bg-[#0F294A] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <span
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                  hasUrgentAviso
+                    ? "bg-red-500 text-white"
+                    : "bg-amber-400 text-slate-950"
+                }`}
+              >
+                <Megaphone className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-extrabold tracking-tight text-white">
+                    Quadro de Avisos
+                  </h2>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                      hasUrgentAviso
+                        ? "bg-red-500 text-white"
+                        : onlyAvisos.length > 0
+                          ? "bg-amber-400 text-slate-950"
+                          : "bg-white/15 text-slate-200"
+                    }`}
+                  >
+                    {onlyAvisos.length === 0
+                      ? "Sem alertas"
+                      : `${onlyAvisos.length} ${onlyAvisos.length === 1 ? "ativo" : "ativos"}`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300 truncate">
+                  Comunicados oficiais, prazos e avisos importantes da liderança
+                </p>
+              </div>
             </div>
 
             {canPostAviso && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  onClick={() =>
-                    onOpenOrientacao
-                      ? onOpenOrientacao("NEW")
-                      : openNewMuralItem("ORIENTACAO")
-                  }
-                  className="px-3 py-1.5 text-[11px] font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-200 rounded-lg flex items-center gap-1 transition-colors"
-                >
-                  <ListChecks className="w-3.5 h-3.5" /> Nova Orientação
-                </button>
-                <button
-                  onClick={() => openNewMuralItem("AVISO")}
-                  className="px-3 py-1.5 text-[11px] font-semibold bg-[#0F294A] hover:bg-[#163A66] text-white rounded-lg flex items-center gap-1 transition-colors"
-                >
-                  <Plus className="w-3.5 h-3.5" /> Novo Aviso
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => openNewMuralItem("AVISO")}
+                className="px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11.5px] font-extrabold flex items-center gap-1.5 transition-colors shrink-0 shadow-sm"
+              >
+                <Plus className="w-3.5 h-3.5" /> Novo Aviso
+              </button>
             )}
           </div>
-        </div>
 
-        {/* Corpo do Mural */}
-        <div className="p-5 space-y-3.5">
-          {(muralTab === "TODOS" || muralTab === "ORIENTACAO") && orientacoesKb.length > 0 && (
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-              {orientacoesKb.map((o) => (
-                <button
-                  key={`kb-${o.id}`}
-                  type="button"
-                  onClick={() =>
-                    onOpenOrientacao
-                      ? onOpenOrientacao(o.id)
-                      : onNavigate("conhecimento")
-                  }
-                  className="text-left px-4 py-3 rounded-xl bg-slate-50 hover:bg-sky-50/70 border border-slate-200 hover:border-sky-300 border-l-[3px] border-l-[#0284C7] transition-all flex items-center justify-between gap-3 group"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <span className="w-8 h-8 rounded-lg bg-sky-100 text-[#0284C7] flex items-center justify-center shrink-0">
-                      <ListChecks className="w-4 h-4" />
+          {/* Corpo do Quadro de Avisos */}
+          <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+            {onlyAvisos.length === 0 ? (
+              <div className="flex-1 flex flex-col justify-between gap-4">
+                {/* Rotina diária em destaque elegante quando não há comunicados extras */}
+                <div className="rounded-xl bg-amber-50/70 border border-amber-200 overflow-hidden flex items-stretch">
+                  <div className="w-1.5 shrink-0 bg-amber-500" />
+                  <div className="p-4 flex items-start gap-3.5 flex-1 min-w-0">
+                    <span className="w-9 h-9 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 mt-0.5">
+                      <BellRing className="w-4 h-4" />
                     </span>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 group-hover:text-[#0284C7] truncate transition-colors">
-                        {o.titulo}
-                      </p>
-                      <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1.5">
-                        <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 font-bold text-[10px]">
-                          {o.sistema_sigla || "GERAL"}
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-md bg-amber-500 text-white text-[9.5px] font-extrabold uppercase tracking-wide">
+                          Rotina Diária
                         </span>
-                        <span className="font-semibold text-slate-700">{o.categoria}</span>
-                        <span>·</span>
-                        <span>{o.total_passos} passos</span>
+                        <span className="text-[11px] font-semibold text-amber-900">
+                          Lembrete fixo do setor
+                        </span>
+                      </div>
+                      <p className="text-xs sm:text-[13px] font-semibold text-slate-800 leading-relaxed">
+                        {data.mensagemRotina}
                       </p>
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0284C7] group-hover:translate-x-0.5 shrink-0 transition-all" />
-                </button>
-              ))}
-            </div>
-          )}
-
-          {(() => {
-            const visibleAvisos = avisos.filter((av) => {
-              const cat =
-                av.categoria || (av.passos && av.passos.length > 0 ? "ORIENTACAO" : "AVISO");
-              if (muralTab === "TODOS") return true;
-              return cat === muralTab;
-            });
-
-            if (visibleAvisos.length === 0 && (muralTab === "AVISO" || orientacoesKb.length === 0)) {
-              return (
-                <div className="border border-dashed border-slate-300 bg-slate-50/70 rounded-xl p-5 text-center text-xs text-slate-500">
-                  {muralTab === "ORIENTACAO"
-                    ? "Nenhuma orientação cadastrada ainda."
-                    : "Nenhum aviso publicado no momento. Clique em '+ Novo Aviso' para publicar comunicados ou imagens para a equipe."}
                 </div>
-              );
-            }
-            if (visibleAvisos.length === 0) return null;
 
-            return (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
-                {visibleAvisos.map((av) => {
+                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-xs text-slate-500">
+                    Nenhum comunicado temporário publicado hoje. Avisos com texto ou imagens publicados pela liderança aparecerão em destaque aqui.
+                  </p>
+                  {canPostAviso && (
+                    <button
+                      type="button"
+                      onClick={() => openNewMuralItem("AVISO")}
+                      className="px-3 py-1.5 rounded-lg bg-[#0F294A] hover:bg-[#163A66] text-white text-[11px] font-bold flex items-center gap-1.5 shrink-0 transition-colors"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Publicar comunicado
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3 max-h-[340px] overflow-y-auto pr-1">
+                {onlyAvisos.map((av, idx) => {
                   const st = AVISO_STYLES[av.tipo] || AVISO_STYLES.INFO;
-                  const passos = av.passos || [];
-                  const isOrientacao = av.categoria === "ORIENTACAO" || passos.length > 0;
+                  const isSpotlight = idx === 0 || Boolean(av.fixado) || av.tipo === "URGENTE";
                   return (
                     <article
                       key={av.id}
-                      className={`rounded-xl border ${
-                        isOrientacao ? "border-indigo-200 bg-indigo-50/50" : `${st.border} ${st.bg}`
-                      } p-4 shadow-sm flex flex-col justify-between gap-2.5`}
+                      className={`rounded-xl border ${st.border} ${st.bg} overflow-hidden flex items-stretch ${
+                        isSpotlight ? "shadow-sm" : ""
+                      }`}
                     >
-                      <div className="space-y-2">
+                      <div
+                        className="w-1.5 shrink-0"
+                        style={{ backgroundColor: st.accentHex }}
+                      />
+                      <div className={`flex-1 min-w-0 flex flex-col gap-2.5 ${isSpotlight ? "p-4" : "p-3.5"}`}>
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <span
-                              className={`text-[9.5px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                                isOrientacao ? "bg-indigo-600 text-white" : st.badge
-                              }`}
+                              className={`text-[10px] font-extrabold uppercase tracking-wide px-2 py-0.5 rounded-md ${st.badge}`}
                             >
-                              {isOrientacao ? `Guia • ${passos.length}` : st.label}
+                              {st.label}
                             </span>
                             {Boolean(av.fixado) && (
-                              <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-white inline-flex items-center gap-0.5">
+                              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#0F294A] text-white inline-flex items-center gap-1">
                                 <Pin className="w-2.5 h-2.5" /> Fixado
                               </span>
                             )}
+                            <span className="text-[10.5px] text-slate-500 font-medium">
+                              {av.autor_nome} · {formatDateTimeBR(av.criado_em)}
+                            </span>
                           </div>
                           {canPostAviso && (
-                            <div className="flex items-center gap-0.5">
+                            <div className="flex items-center gap-0.5 shrink-0">
                               <button
+                                type="button"
                                 onClick={() => openEditMuralItem(av)}
-                                title="Editar"
-                                className="p-1 text-slate-400 hover:text-[#0284C7]"
+                                title="Editar aviso"
+                                className="p-1 text-slate-400 hover:text-[#0284C7] rounded"
                               >
                                 <Edit3 className="w-3.5 h-3.5" />
                               </button>
                               <button
+                                type="button"
                                 onClick={() => handleDeleteAviso(av.id)}
-                                title="Remover"
-                                className="p-1 text-slate-400 hover:text-red-600"
+                                title="Remover aviso"
+                                className="p-1 text-slate-400 hover:text-red-600 rounded"
                               >
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
@@ -639,52 +645,241 @@ export function DashboardView({
                           )}
                         </div>
 
-                        <h3 className="text-xs font-extrabold text-slate-900 leading-snug">
-                          {av.titulo}
-                        </h3>
+                        <div
+                          className={
+                            av.imagem_url
+                              ? "grid grid-cols-1 sm:grid-cols-12 gap-3 items-start"
+                              : "space-y-1.5"
+                          }
+                        >
+                          <div className={av.imagem_url ? "sm:col-span-8 space-y-1.5" : "space-y-1.5"}>
+                            <h3
+                              className={`${
+                                isSpotlight ? "text-sm" : "text-xs"
+                              } font-extrabold text-slate-900 leading-snug`}
+                            >
+                              {av.titulo}
+                            </h3>
+                            {av.conteudo && (
+                              <p className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
+                                {av.conteudo}
+                              </p>
+                            )}
+                          </div>
 
-                        {av.conteudo && (
-                          <p className="text-[11.5px] text-slate-700 whitespace-pre-wrap leading-relaxed">
-                            {av.conteudo}
-                          </p>
-                        )}
-
-                        {passos.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => openReader(av)}
-                            className="w-full py-1.5 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold flex items-center justify-center gap-1"
-                          >
-                            Abrir passo a passo <ChevronRight className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-
-                        {av.imagem_url && (
-                          <button
-                            type="button"
-                            onClick={() => setZoomImage(av.imagem_url!)}
-                            className="block w-full overflow-hidden rounded-lg border border-slate-200 bg-white"
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={av.imagem_url}
-                              alt={av.titulo}
-                              className="w-full max-h-40 object-cover"
-                            />
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="pt-1.5 border-t border-slate-200/70 flex items-center justify-between text-[10px] text-slate-500">
-                        <span className="font-semibold text-slate-700">{av.autor_nome}</span>
-                        <span>{formatDateTimeBR(av.criado_em)}</span>
+                          {av.imagem_url && (
+                            <button
+                              type="button"
+                              onClick={() => setZoomImage(av.imagem_url!)}
+                              className="sm:col-span-4 block w-full overflow-hidden rounded-lg border border-slate-200 bg-white hover:opacity-95 transition-opacity"
+                              title="Clique para ampliar a imagem"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={av.imagem_url}
+                                alt={av.titulo}
+                                className="w-full h-28 object-cover"
+                              />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </article>
                   );
                 })}
               </div>
-            );
-          })()}
+            )}
+          </div>
+        </div>
+
+        {/* BLOCO 2 — ORIENTAÇÕES & GUIAS PASSO A PASSO (Consulta técnica dedicada) */}
+        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+          <div className="h-1 w-full bg-[#0284C7] shrink-0" />
+          <div className="px-5 py-3.5 border-b border-slate-200/80 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="w-9 h-9 rounded-xl bg-sky-100 text-[#0284C7] flex items-center justify-center shrink-0">
+                <BookMarked className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-extrabold text-[#0F294A] truncate">
+                    Orientações &amp; Guias
+                  </h2>
+                  <span className="px-2 py-0.5 rounded-full bg-sky-100 text-[#0284C7] text-[10px] font-extrabold">
+                    {totalOrientacoes}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 truncate">
+                  Procedimentos passo a passo para consulta rápida
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {canPostAviso && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenOrientacao
+                      ? onOpenOrientacao("NEW")
+                      : openNewMuralItem("ORIENTACAO")
+                  }
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[11px] font-bold flex items-center gap-1 transition-colors"
+                >
+                  <Plus className="w-3.5 h-3.5" /> Guia
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate("conhecimento")}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold transition-colors"
+                title="Abrir Base de Conhecimento completa"
+              >
+                Ver todos →
+              </button>
+            </div>
+          </div>
+
+          <div className="p-4 flex-1 flex flex-col gap-2.5">
+            {totalOrientacoes > 4 && (
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={orientSearch}
+                  onChange={(e) => setOrientSearch(e.target.value)}
+                  placeholder="Filtrar orientações por título ou módulo..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                />
+              </div>
+            )}
+
+            {totalOrientacoes === 0 ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-5 rounded-xl border border-dashed border-slate-200 bg-slate-50/70 gap-2">
+                <ListChecks className="w-6 h-6 text-slate-400" />
+                <p className="text-xs text-slate-500">
+                  Nenhuma orientação passo a passo cadastrada ainda.
+                </p>
+                {canPostAviso && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenOrientacao
+                        ? onOpenOrientacao("NEW")
+                        : openNewMuralItem("ORIENTACAO")
+                    }
+                    className="mt-1 px-3 py-1.5 rounded-lg bg-[#0284C7] text-white text-[11px] font-bold"
+                  >
+                    + Criar primeira orientação
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-[300px] overflow-y-auto pr-0.5">
+                {filteredOrientKb.map((o) => {
+                  const sysVis = o.sistema_sigla ? SYS_VISUAL[o.sistema_sigla] : null;
+                  return (
+                    <button
+                      key={`kb-${o.id}`}
+                      type="button"
+                      onClick={() =>
+                        onOpenOrientacao
+                          ? onOpenOrientacao(o.id)
+                          : onNavigate("conhecimento")
+                      }
+                      className="w-full text-left px-3.5 py-3 rounded-xl bg-slate-50 hover:bg-sky-50/80 border border-slate-200 hover:border-sky-300 transition-all flex items-center justify-between gap-3 group"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 text-white"
+                          style={{ backgroundColor: sysVis ? sysVis.color : "#0284C7" }}
+                        >
+                          <ListChecks className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 group-hover:text-[#0284C7] leading-snug truncate transition-colors">
+                            {o.titulo}
+                          </p>
+                          <p className="text-[10.5px] text-slate-500 mt-1 flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`px-1.5 py-0.5 rounded font-bold text-[9.5px] ${
+                                sysVis ? sysVis.softBadge : "bg-sky-100 text-sky-800"
+                              }`}
+                            >
+                              {o.sistema_sigla || "GERAL"}
+                            </span>
+                            <span className="font-semibold text-slate-700">{o.categoria}</span>
+                            <span>·</span>
+                            <span>{o.total_passos} passos</span>
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0284C7] group-hover:translate-x-0.5 shrink-0 transition-all" />
+                    </button>
+                  );
+                })}
+
+                {filteredLegacyOrient.map((av) => {
+                  const passos = av.passos || [];
+                  return (
+                    <div
+                      key={`av-or-${av.id}`}
+                      className="w-full px-3.5 py-3 rounded-xl bg-slate-50 hover:bg-sky-50/80 border border-slate-200 hover:border-sky-300 transition-all flex items-center justify-between gap-2 group"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openReader(av)}
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                      >
+                        <span className="w-8 h-8 rounded-lg bg-[#0F294A] text-white flex items-center justify-center shrink-0">
+                          <ListChecks className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-slate-900 group-hover:text-[#0284C7] truncate">
+                            {av.titulo}
+                          </p>
+                          <p className="text-[10.5px] text-slate-500 mt-0.5">
+                            Guia rápido · {passos.length} passos
+                          </p>
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        {canPostAviso && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => openEditMuralItem(av)}
+                              title="Editar"
+                              className="p-1 text-slate-400 hover:text-[#0284C7]"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAviso(av.id)}
+                              title="Remover"
+                              className="p-1 text-slate-400 hover:text-red-600"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#0284C7]" />
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {orientQuery &&
+                  filteredOrientKb.length === 0 &&
+                  filteredLegacyOrient.length === 0 && (
+                    <p className="text-center text-xs text-slate-400 py-4">
+                      Nenhuma orientação encontrada para &ldquo;{orientSearch}&rdquo;.
+                    </p>
+                  )}
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
