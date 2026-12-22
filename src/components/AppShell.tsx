@@ -945,7 +945,13 @@ export function AppShell() {
           {view === "pendencias" && (
             <PendenciasView tecnicos={tecnicos} sistemas={sistemas} />
           )}
-          {view === "visitas" && <VisitasView tecnicos={tecnicos} />}
+          {view === "visitas" && (
+            <VisitasView
+              user={user}
+              tecnicos={tecnicos}
+              onOpenAgenda={() => setView("agenda")}
+            />
+          )}
           {view === "conhecimento" && (
             <ConhecimentoView
               sistemas={sistemas}

@@ -31,10 +31,17 @@ import {
   ChevronRight,
   ExternalLink,
   Link2,
+  CarFront,
+  Briefcase,
+  MapPin,
+  Clock,
+  SlidersHorizontal,
+  RotateCcw,
 } from "lucide-react";
 import type { ClienteRow, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR, formatDateTimeBR, normalizeText } from "@/lib/utils";
 import { cachedFetch, getCached, invalidateCache } from "@/lib/clientCache";
+import { CardsSkeleton } from "./LoadingSkeletons";
 import {
   defaultPermissionsForRole,
   resolvePermissions,
@@ -1288,25 +1295,90 @@ function PriorityBadge({ p }: { p: string }) {
   );
 }
 
-/* ==================== VISITAS E TREINAMENTOS ==================== */
-export function VisitasView({ tecnicos }: { tecnicos: TecnicoItem[] }) {
-  const [visitas, setVisitas] = useState<
-    {
-      id: number;
-      cliente_nome: string;
-      sistema_sigla: string | null;
-      tecnico_nome: string | null;
-      tipo_atividade: string;
-      modalidade: string;
-      data_atividade: string;
-      descricao: string;
-      modulos_envolvidos: string | null;
-      necessita_retorno: number;
-    }[]
-  >([]);
-  const [clientes, setClientes] = useState<ClienteRow[]>([]);
-  const [showForm, setShowForm] = useState(false);
+/* ==================== VISITAS, TREINAMENTOS E VIAGENS (PADRÃO VISUAL DA AGENDA) ==================== */
+interface VisitaRow {
+  id: number;
+  cliente_id: number;
+  tecnico_id: number | null;
+  cliente_nome: string;
+  sistema_sigla: string | null;
+  tecnico_nome: string | null;
+  tipo_atividade: string;
+  modalidade: string;
+  data_atividade: string;
+  descricao: string;
+  modulos_envolvidos: string | null;
+  necessita_retorno: number;
+  proximo_acompanhamento: string | null;
+}
 
+interface ViagemResumoRow {
+  id: number;
+  titulo: string;
+  objetivo: string;
+  data_saida: string;
+  data_retorno: string | null;
+  horario_saida: string | null;
+  veiculo: string | null;
+  veiculo_nome: string | null;
+  veiculo_placa: string | null;
+  status: string;
+  orientacoes: string | null;
+  criado_por_nome: string;
+  sistema_sigla: string;
+  cliente_nome: string;
+  paradas: {
+    cliente_id: number;
+    cliente_nome: string;
+    sistema_sigla: string;
+    tecnicos: { id: number; nome: string }[];
+    orientacoes?: string | null;
+  }[];
+  equipe: { id: number; nome: string }[];
+}
+
+const SETOR_BADGE: Record<string, string> = {
+  SIS: "bg-teal-100 text-teal-800",
+  SIE: "bg-blue-100 text-blue-800",
+  SAS: "bg-amber-100 text-amber-800",
+  SBB: "bg-purple-100 text-purple-800",
+};
+
+export function VisitasView({
+  user,
+  tecnicos,
+  onOpenAgenda,
+}: {
+  user?: UserSession;
+  tecnicos: TecnicoItem[];
+  onOpenAgenda?: () => void;
+}) {
+  const isLeaderOrAdmin = user?.perfil === "ADMIN" || user?.perfil === "LIDER";
+
+  const [visitas, setVisitas] = useState<VisitaRow[]>(
+    () => getCached<{ visitas?: VisitaRow[] }>("/api/visitas")?.visitas || []
+  );
+  const [viagens, setViagens] = useState<ViagemResumoRow[]>(
+    () => getCached<{ viagens?: ViagemResumoRow[] }>("/api/viagens")?.viagens || []
+  );
+  const [clientes, setClientes] = useState<ClienteRow[]>(
+    () => getCached<{ clientes?: ClienteRow[] }>("/api/clientes?situacao=ATIVO")?.clientes || []
+  );
+  const [loading, setLoading] = useState(
+    () => !getCached("/api/visitas") && !getCached("/api/viagens")
+  );
+
+  // Abas + Filtros minimalistas (mesmo padrão da Agenda)
+  const [tab, setTab] = useState<"TUDO" | "VIAGENS" | "VISITAS">("TUDO");
+  const [showFilters, setShowFilters] = useState(false);
+  const [busca, setBusca] = useState("");
+  const [fSistema, setFSistema] = useState("TODOS");
+  const [fTecnico, setFTecnico] = useState("TODOS");
+  const [fModalidade, setFModalidade] = useState("TODOS");
+
+  // Modal de Criar / Editar Visita ou Treinamento
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [clienteId, setClienteId] = useState("");
   const [tecnicoId, setTecnicoId] = useState("");
   const [tipo, setTipo] = useState("VISITA_TECNICA");
@@ -1314,175 +1386,642 @@ export function VisitasView({ tecnicos }: { tecnicos: TecnicoItem[] }) {
   const [dataAtiv, setDataAtiv] = useState(new Date().toISOString().slice(0, 10));
   const [modulosEnv, setModulosEnv] = useState("");
   const [descricao, setDescricao] = useState("");
+  const [necessitaRetorno, setNecessitaRetorno] = useState(false);
+  const [proximoAcomp, setProximoAcomp] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  async function load() {
-    const [vRes, cRes] = await Promise.all([
-      fetch("/api/visitas"),
-      fetch("/api/clientes?situacao=ATIVO"),
-    ]);
-    if (vRes.ok) setVisitas((await vRes.json()).visitas || []);
-    if (cRes.ok) setClientes((await cRes.json()).clientes || []);
+  async function load(force = false) {
+    if (force) {
+      invalidateCache("/api/visitas");
+      invalidateCache("/api/viagens");
+    }
+    if (!force && !getCached("/api/visitas") && !getCached("/api/viagens")) {
+      setLoading(true);
+    }
+    try {
+      const [vD, vgD, cD] = await Promise.all([
+        cachedFetch<{ visitas?: VisitaRow[] }>("/api/visitas", { force }),
+        cachedFetch<{ viagens?: ViagemResumoRow[] }>("/api/viagens", { force }),
+        cachedFetch<{ clientes?: ClienteRow[] }>("/api/clientes?situacao=ATIVO", { force }),
+      ]);
+      if (vD?.visitas) setVisitas(vD.visitas);
+      if (vgD?.viagens) setViagens(vgD.viagens);
+      if (cD?.clientes) setClientes(cD.clientes);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
-    load();
+    load(false);
   }, []);
+
+  function openNewModal() {
+    setEditingId(null);
+    setClienteId("");
+    setTecnicoId(user?.tecnicoId ? String(user.tecnicoId) : "");
+    setTipo("VISITA_TECNICA");
+    setModalidade("PRESENCIAL");
+    setDataAtiv(new Date().toISOString().slice(0, 10));
+    setModulosEnv("");
+    setDescricao("");
+    setNecessitaRetorno(false);
+    setProximoAcomp("");
+    setModalOpen(true);
+  }
+
+  function openEditModal(v: VisitaRow) {
+    setEditingId(v.id);
+    setClienteId(String(v.cliente_id));
+    setTecnicoId(v.tecnico_id ? String(v.tecnico_id) : "");
+    setTipo(v.tipo_atividade);
+    setModalidade(v.modalidade);
+    setDataAtiv(String(v.data_atividade).slice(0, 10));
+    setModulosEnv(v.modulos_envolvidos || "");
+    setDescricao(v.descricao);
+    setNecessitaRetorno(Boolean(v.necessita_retorno));
+    setProximoAcomp(v.proximo_acompanhamento ? String(v.proximo_acompanhamento).slice(0, 10) : "");
+    setModalOpen(true);
+  }
 
   async function handleSave(e: React.FormEvent) {
     e.preventDefault();
     if (!clienteId) return;
-    const res = await fetch("/api/visitas", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        cliente_id: Number(clienteId),
-        tecnico_id: tecnicoId ? Number(tecnicoId) : null,
-        tipo_atividade: tipo,
-        modalidade,
-        data_atividade: dataAtiv,
-        modulos_envolvidos: modulosEnv || null,
-        descricao,
-      }),
-    });
-    if (res.ok) {
-      setDescricao("");
-      setModulosEnv("");
-      setShowForm(false);
-      load();
+    setSaving(true);
+    try {
+      const res = await fetch("/api/visitas", {
+        method: editingId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: editingId || undefined,
+          cliente_id: Number(clienteId),
+          tecnico_id: tecnicoId ? Number(tecnicoId) : null,
+          tipo_atividade: tipo,
+          modalidade,
+          data_atividade: dataAtiv,
+          modulos_envolvidos: modulosEnv || null,
+          descricao,
+          necessita_retorno: necessitaRetorno,
+          proximo_acompanhamento: necessitaRetorno && proximoAcomp ? proximoAcomp : null,
+        }),
+      });
+      if (res.ok) {
+        setModalOpen(false);
+        load(true);
+      }
+    } finally {
+      setSaving(false);
     }
   }
 
+  async function handleDeleteVisita(id: number) {
+    if (!confirm("Remover este registro de visita/treinamento?")) return;
+    await fetch(`/api/visitas?id=${id}`, { method: "DELETE" });
+    load(true);
+  }
+
+  const qNorm = normalizeText(busca);
+  const filteredViagens = viagens.filter((vg) => {
+    if (fSistema !== "TODOS") {
+      const hasSys =
+        vg.sistema_sigla === fSistema ||
+        (vg.paradas || []).some((p) => p.sistema_sigla === fSistema);
+      if (!hasSys) return false;
+    }
+    if (fTecnico !== "TODOS") {
+      const hasTec = (vg.equipe || []).some((m) => String(m.id) === fTecnico);
+      if (!hasTec) return false;
+    }
+    if (qNorm) {
+      const hay = normalizeText(
+        `${vg.titulo} ${vg.cliente_nome} ${vg.veiculo_nome || ""} ${vg.veiculo_placa || ""} ${(vg.paradas || []).map((p) => p.cliente_nome).join(" ")} ${(vg.equipe || []).map((m) => m.nome).join(" ")}`
+      );
+      if (!hay.includes(qNorm)) return false;
+    }
+    return true;
+  });
+
+  const filteredVisitas = visitas.filter((v) => {
+    if (fSistema !== "TODOS" && v.sistema_sigla !== fSistema) return false;
+    if (fTecnico !== "TODOS" && String(v.tecnico_id || "") !== fTecnico) return false;
+    if (fModalidade !== "TODOS" && v.modalidade !== fModalidade) return false;
+    if (qNorm) {
+      const hay = normalizeText(
+        `${v.cliente_nome} ${v.tecnico_nome || ""} ${v.descricao} ${v.modulos_envolvidos || ""} ${v.tipo_atividade}`
+      );
+      if (!hay.includes(qNorm)) return false;
+    }
+    return true;
+  });
+
+  const hasFilters = fSistema !== "TODOS" || fTecnico !== "TODOS" || fModalidade !== "TODOS" || Boolean(busca);
+
   return (
-    <div className="space-y-4">
-      <div className="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-bold text-[#0F294A] flex items-center gap-2">
-            <Calendar className="w-5 h-5 text-[#0284C7]" /> Visitas e Treinamentos
-          </h2>
-          <p className="text-xs text-slate-500">
-            Registro de implantações, visitas presenciais e treinamentos nos municípios.
-          </p>
+    <div className="space-y-3">
+      {/* Barra Única Compacta e Moderna (mesmo padrão da Agenda) */}
+      <div className="bg-white rounded-xl border border-slate-200/90 shadow-sm px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex bg-slate-100 p-0.5 rounded-lg text-[11px] font-semibold">
+            <button
+              onClick={() => setTab("TUDO")}
+              className={`px-2.5 py-1 rounded-md transition-all ${
+                tab === "TUDO" ? "bg-white text-[#0F294A] shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Tudo ({filteredViagens.length + filteredVisitas.length})
+            </button>
+            <button
+              onClick={() => setTab("VIAGENS")}
+              className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                tab === "VIAGENS" ? "bg-white text-orange-600 shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <CarFront className="w-3 h-3" /> Viagens ({filteredViagens.length})
+            </button>
+            <button
+              onClick={() => setTab("VISITAS")}
+              className={`px-2.5 py-1 rounded-md flex items-center gap-1 transition-all ${
+                tab === "VISITAS" ? "bg-white text-teal-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Briefcase className="w-3 h-3" /> Visitas ({filteredVisitas.length})
+            </button>
+          </div>
+
+          <div className="relative hidden sm:block">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+            <input
+              value={busca}
+              onChange={(e) => setBusca(e.target.value)}
+              placeholder="Buscar município, técnico ou carro..."
+              className="pl-8 pr-3 py-1 text-xs bg-slate-50 border border-slate-200 rounded-lg w-56 focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0284C7]"
+            />
+          </div>
         </div>
-        <button
-          onClick={() => setShowForm((v) => !v)}
-          className="px-3.5 py-2 text-xs font-semibold bg-[#0284C7] text-white rounded-lg flex items-center gap-1.5"
-        >
-          <Plus className="w-4 h-4" /> Registrar Atividade
-        </button>
+
+        <div className="flex items-center gap-1.5 relative">
+          <button
+            onClick={() => setShowFilters((v) => !v)}
+            className={`px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border flex items-center gap-1.5 transition-colors ${
+              hasFilters || showFilters
+                ? "bg-sky-50 border-sky-300 text-[#0284C7]"
+                : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            Filtros
+            {hasFilters && <span className="w-1.5 h-1.5 rounded-full bg-[#0284C7]" />}
+          </button>
+
+          {showFilters && (
+            <div className="absolute right-0 top-10 z-40 w-64 bg-white border border-slate-200 rounded-xl shadow-xl p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-[#0F294A] text-[11px] uppercase">Filtros</span>
+                <button onClick={() => setShowFilters(false)} className="text-slate-400 hover:text-slate-700">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <input
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Buscar município ou técnico..."
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg sm:hidden"
+              />
+              <select
+                value={fSistema}
+                onChange={(e) => setFSistema(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+              >
+                <option value="TODOS">Sistema: Todos</option>
+                <option value="SIS">Saúde (SIS)</option>
+                <option value="SIE">Ensino (SIE)</option>
+                <option value="SAS">Social (SAS)</option>
+                <option value="SBB">Biblioteca (SBB)</option>
+              </select>
+              <select
+                value={fTecnico}
+                onChange={(e) => setFTecnico(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+              >
+                <option value="TODOS">Técnico: Todos</option>
+                {tecnicos.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.nome}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={fModalidade}
+                onChange={(e) => setFModalidade(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+              >
+                <option value="TODOS">Modalidade: Todas</option>
+                <option value="PRESENCIAL">Presencial</option>
+                <option value="REMOTO">Remoto</option>
+                <option value="HIBRIDO">Híbrido</option>
+              </select>
+              {hasFilters && (
+                <button
+                  onClick={() => {
+                    setFSistema("TODOS");
+                    setFTecnico("TODOS");
+                    setFModalidade("TODOS");
+                    setBusca("");
+                  }}
+                  className="w-full py-1.5 text-[11px] font-semibold text-[#0284C7] hover:bg-sky-50 rounded-lg flex items-center justify-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" /> Limpar filtros
+                </button>
+              )}
+            </div>
+          )}
+
+          {isLeaderOrAdmin && onOpenAgenda && (
+            <button
+              onClick={onOpenAgenda}
+              className="px-3 py-1.5 text-[11px] font-bold bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-lg flex items-center gap-1 shadow-sm"
+            >
+              <CarFront className="w-3.5 h-3.5" /> Agendar Viagem
+            </button>
+          )}
+          <button
+            onClick={openNewModal}
+            className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#0284C7] hover:bg-[#0369A1] text-white rounded-lg flex items-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" /> Registrar Visita
+          </button>
+        </div>
       </div>
 
-      {showForm && (
-        <form onSubmit={handleSave} className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-            <select
-              required
-              value={clienteId}
-              onChange={(e) => setClienteId(e.target.value)}
-              className="sm:col-span-2 px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="">Selecione o cliente *</option>
-              {clientes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.entidade_nome} ({c.sistema_sigla})
-                </option>
-              ))}
-            </select>
-            <select
-              value={tecnicoId}
-              onChange={(e) => setTecnicoId(e.target.value)}
-              className="px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="">Técnico</option>
-              {tecnicos.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.nome}
-                </option>
-              ))}
-            </select>
-            <select
-              value={tipo}
-              onChange={(e) => setTipo(e.target.value)}
-              className="px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="VISITA_TECNICA">Visita Técnica</option>
-              <option value="TREINAMENTO">Treinamento</option>
-              <option value="IMPLANTACAO">Implantação</option>
-              <option value="ACOMPANHAMENTO">Acompanhamento</option>
-            </select>
-            <input
-              type="date"
-              required
-              value={dataAtiv}
-              onChange={(e) => setDataAtiv(e.target.value)}
-              className="px-2.5 py-2 text-xs border border-slate-300 rounded-lg"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <select
-              value={modalidade}
-              onChange={(e) => setModalidade(e.target.value)}
-              className="px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white"
-            >
-              <option value="PRESENCIAL">Presencial</option>
-              <option value="REMOTO">Remoto</option>
-              <option value="HIBRIDO">Híbrido</option>
-            </select>
-            <input
-              value={modulosEnv}
-              onChange={(e) => setModulosEnv(e.target.value)}
-              placeholder="Módulos envolvidos (ex.: e-SUS, Farmácia)"
-              className="sm:col-span-2 px-3 py-2 text-xs border border-slate-300 rounded-lg"
-            />
-          </div>
-          <textarea
-            required
-            rows={2}
-            value={descricao}
-            onChange={(e) => setDescricao(e.target.value)}
-            placeholder="Descrição do serviço realizado (não incluir dados pessoais de cidadãos/pacientes)..."
-            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-          />
-          <div className="flex justify-end gap-2">
-            <button type="button" onClick={() => setShowForm(false)} className="px-3 py-1.5 text-xs bg-slate-100 rounded-lg">
-              Cancelar
-            </button>
-            <button type="submit" className="px-4 py-1.5 text-xs font-semibold bg-[#0284C7] text-white rounded-lg">
-              Salvar Registro
-            </button>
-          </div>
-        </form>
+      {/* Conteúdo Principal */}
+      {loading ? (
+        <CardsSkeleton count={4} />
+      ) : (
+        <div className="space-y-4">
+          {/* SEÇÃO 1: VIAGENS DA EQUIPE (Padrão Laranja com Encaixes e Veículo) */}
+          {(tab === "TUDO" || tab === "VIAGENS") && filteredViagens.length > 0 && (
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-orange-700 flex items-center gap-1.5">
+                  <CarFront className="w-4 h-4 text-orange-500" /> Viagens da Equipe ({filteredViagens.length})
+                </h3>
+                {onOpenAgenda && (
+                  <button
+                    onClick={onOpenAgenda}
+                    className="text-[11px] font-semibold text-[#0284C7] hover:underline"
+                  >
+                    Ver no Calendário →
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                {filteredViagens.map((vg) => (
+                  <div
+                    key={vg.id}
+                    className="bg-white rounded-2xl border border-orange-200/90 shadow-sm overflow-hidden flex flex-col justify-between"
+                  >
+                    <div>
+                      {/* Faixa Laranja da Viagem (idêntica à Agenda) */}
+                      <div className="bg-gradient-to-r from-orange-500 to-amber-500 text-white px-4 py-2.5 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CarFront className="w-4 h-4 shrink-0" />
+                          <h4 className="text-xs font-extrabold truncate">{vg.titulo}</h4>
+                        </div>
+                        <span className="text-[10.5px] font-bold bg-black/20 px-2 py-0.5 rounded-full shrink-0">
+                          {formatDateBR(vg.data_saida)}
+                          {vg.horario_saida ? ` • ${vg.horario_saida}` : ""}
+                        </span>
+                      </div>
+
+                      <div className="p-3.5 space-y-2.5 text-xs">
+                        {/* Resumo Carro / Placa / Retorno */}
+                        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                          <span className="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 font-semibold flex items-center gap-1">
+                            <CarFront className="w-3 h-3 text-orange-500" />
+                            {vg.veiculo_nome || vg.veiculo || "Veículo a definir"}
+                          </span>
+                          {vg.veiculo_placa && (
+                            <span className="px-2 py-0.5 rounded bg-slate-800 text-white font-mono text-[10px] font-bold tracking-wider">
+                              {vg.veiculo_placa}
+                            </span>
+                          )}
+                          {vg.data_retorno && (
+                            <span className="text-slate-500 flex items-center gap-1">
+                              <Clock className="w-3 h-3" /> Retorno: {formatDateBR(vg.data_retorno)}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Roteiro de Paradas e Encaixes */}
+                        <div className="space-y-1.5">
+                          {(vg.paradas || []).map((p, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-xl bg-orange-50/50 border border-orange-200/70 px-3 py-2 space-y-1"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="w-4 h-4 rounded-full bg-orange-500 text-white text-[10px] font-bold flex items-center justify-center">
+                                    {idx + 1}
+                                  </span>
+                                  <span className="font-bold text-[#0F294A]">{p.cliente_nome}</span>
+                                  <span
+                                    className={`px-1.5 py-0.2 rounded-full text-[9.5px] font-bold ${
+                                      SETOR_BADGE[p.sistema_sigla] || "bg-slate-100 text-slate-700"
+                                    }`}
+                                  >
+                                    {p.sistema_sigla}
+                                  </span>
+                                </div>
+                                {idx > 0 && (
+                                  <span className="text-[9.5px] font-bold uppercase text-orange-700 bg-orange-100 px-1.5 py-0.2 rounded-full">
+                                    Encaixe
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1 pl-5">
+                                {p.tecnicos.map((t) => (
+                                  <span
+                                    key={t.id}
+                                    className="px-2 py-0.5 rounded-full bg-white border border-slate-200 text-[10.5px] font-semibold text-slate-700"
+                                  >
+                                    {t.nome}
+                                  </span>
+                                ))}
+                              </div>
+                              {p.orientacoes && (
+                                <p className="text-[11px] text-slate-600 pl-5">{p.orientacoes}</p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+
+                        {vg.orientacoes && (
+                          <p className="text-[11px] text-slate-600 bg-amber-50/70 border border-amber-200/70 rounded-lg px-2.5 py-1.5 whitespace-pre-wrap">
+                            <strong>Orientações:</strong> {vg.orientacoes}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="px-3.5 py-2 border-t border-slate-100 flex items-center justify-between text-[10.5px] text-slate-400">
+                      <span>Agendada por {vg.criado_por_nome}</span>
+                      <span className="font-semibold text-orange-600">{vg.status}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* SEÇÃO 2: VISITAS E TREINAMENTOS (Padrão Teal/Azul-Marinho) */}
+          {(tab === "TUDO" || tab === "VISITAS") && (
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-teal-700 flex items-center gap-1.5">
+                  <Briefcase className="w-4 h-4 text-teal-600" /> Visitas e Treinamentos ({filteredVisitas.length})
+                </h3>
+              </div>
+
+              {filteredVisitas.length === 0 ? (
+                <div className="bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center text-xs text-slate-500">
+                  Nenhuma visita ou treinamento encontrado com os filtros atuais.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                  {filteredVisitas.map((v) => (
+                    <div
+                      key={v.id}
+                      className="bg-white rounded-2xl border border-slate-200/90 hover:border-teal-300 shadow-sm transition-all overflow-hidden flex flex-col justify-between"
+                    >
+                      <div className="p-4 space-y-2.5 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-sm font-extrabold text-[#0F294A] flex items-center gap-1">
+                              <MapPin className="w-3.5 h-3.5 text-teal-600 shrink-0" />
+                              {v.cliente_nome}
+                            </span>
+                            {v.sistema_sigla && (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  SETOR_BADGE[v.sistema_sigla] || "bg-slate-100 text-slate-700"
+                                }`}
+                              >
+                                {v.sistema_sigla}
+                              </span>
+                            )}
+                            <span className="px-2 py-0.5 rounded-full bg-teal-50 text-teal-800 border border-teal-200/70 text-[10px] font-bold">
+                              {v.tipo_atividade.replace(/_/g, " ")} • {v.modalidade}
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-bold text-slate-500 shrink-0">
+                            {formatDateBR(v.data_atividade)}
+                          </span>
+                        </div>
+
+                        <p className="text-slate-700 whitespace-pre-wrap leading-relaxed">
+                          {v.descricao}
+                        </p>
+
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold">
+                            Técnico: {v.tecnico_nome || "—"}
+                          </span>
+                          {v.modulos_envolvidos && (
+                            <span className="px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 font-medium">
+                              Módulos: {v.modulos_envolvidos}
+                            </span>
+                          )}
+                          {v.proximo_acompanhamento && (
+                            <span className="px-2 py-0.5 rounded-full bg-purple-50 text-purple-800 font-semibold">
+                              Retorno: {formatDateBR(v.proximo_acompanhamento)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="px-4 py-2 border-t border-slate-100 bg-slate-50/50 flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => openEditModal(v)}
+                          className="px-2.5 py-1 rounded-lg hover:bg-slate-200/70 text-slate-600 text-[11px] font-semibold flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3 h-3" /> Editar
+                        </button>
+                        <button
+                          onClick={() => handleDeleteVisita(v.id)}
+                          className="px-2.5 py-1 rounded-lg hover:bg-red-50 text-red-600 text-[11px] font-semibold flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" /> Excluir
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
       )}
 
-      <div className="space-y-3">
-        {visitas.map((v) => (
-          <div key={v.id} className="bg-white rounded-xl border border-slate-200 p-4 text-xs space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+      {/* Modal Moderno de Registrar / Editar Visita ou Treinamento */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/55 flex items-center justify-center p-4 overflow-y-auto">
+          <form
+            onSubmit={handleSave}
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-xl overflow-hidden"
+          >
+            <div className="bg-gradient-to-r from-[#0F294A] to-teal-700 text-white px-5 py-3.5 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <span className="font-bold text-sm text-[#0F294A]">{v.cliente_nome}</span>
-                {v.sistema_sigla && (
-                  <span className="px-1.5 py-0.5 rounded bg-slate-100 font-bold text-[10px]">
-                    {v.sistema_sigla}
-                  </span>
-                )}
-                <span className="px-2 py-0.5 rounded bg-sky-50 text-sky-800 font-semibold">
-                  {v.tipo_atividade.replace(/_/g, " ")} • {v.modalidade}
-                </span>
+                <Briefcase className="w-5 h-5 text-teal-200" />
+                <div>
+                  <h3 className="text-sm font-bold">
+                    {editingId ? "Editar Visita / Treinamento" : "Registrar Visita ou Treinamento"}
+                  </h3>
+                  <p className="text-[11px] text-slate-200">
+                    O técnico vinculado recebe notificação no sino e no Webmail corporativo
+                  </p>
+                </div>
               </div>
-              <span className="text-slate-500 font-semibold">{formatDateBR(v.data_atividade)}</span>
+              <button type="button" onClick={() => setModalOpen(false)}>
+                <X className="w-5 h-5" />
+              </button>
             </div>
-            <p className="text-slate-700">{v.descricao}</p>
-            <div className="text-[11px] text-slate-500 flex gap-4">
-              <span>Técnico: {v.tecnico_nome || "—"}</span>
-              {v.modulos_envolvidos && <span>Módulos: {v.modulos_envolvidos}</span>}
+
+            <div className="p-5 space-y-3 text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Município / Cliente *</label>
+                  <select
+                    required
+                    value={clienteId}
+                    onChange={(e) => setClienteId(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
+                  >
+                    <option value="">Selecione o cliente...</option>
+                    {clientes.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.entidade_nome} ({c.sistema_sigla})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Técnico Responsável</label>
+                  <select
+                    value={tecnicoId}
+                    onChange={(e) => setTecnicoId(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
+                  >
+                    <option value="">Selecione o técnico...</option>
+                    {tecnicos.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.nome}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Tipo</label>
+                  <select
+                    value={tipo}
+                    onChange={(e) => setTipo(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
+                  >
+                    <option value="VISITA_TECNICA">Visita Técnica</option>
+                    <option value="TREINAMENTO">Treinamento</option>
+                    <option value="IMPLANTACAO">Implantação</option>
+                    <option value="ACOMPANHAMENTO">Acompanhamento</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Modalidade</label>
+                  <select
+                    value={modalidade}
+                    onChange={(e) => setModalidade(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-xl bg-white"
+                  >
+                    <option value="PRESENCIAL">Presencial</option>
+                    <option value="REMOTO">Remoto</option>
+                    <option value="HIBRIDO">Híbrido</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Data *</label>
+                  <input
+                    type="date"
+                    required
+                    value={dataAtiv}
+                    onChange={(e) => setDataAtiv(e.target.value)}
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-xl"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Módulos Envolvidos</label>
+                <input
+                  value={modulosEnv}
+                  onChange={(e) => setModulosEnv(e.target.value)}
+                  placeholder="Ex.: e-SUS, Farmácia, Secretaria Escolar..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Descrição do Serviço *</label>
+                <textarea
+                  required
+                  rows={3}
+                  value={descricao}
+                  onChange={(e) => setDescricao(e.target.value)}
+                  placeholder="Descreva o serviço realizado ou planejado (sem dados pessoais de cidadãos/pacientes)..."
+                  className="w-full px-3 py-2 border border-slate-300 rounded-xl"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={necessitaRetorno}
+                    onChange={(e) => setNecessitaRetorno(e.target.checked)}
+                  />
+                  Agendar data de retorno
+                </label>
+                {necessitaRetorno && (
+                  <input
+                    type="date"
+                    value={proximoAcomp}
+                    onChange={(e) => setProximoAcomp(e.target.value)}
+                    className="px-2.5 py-1.5 border border-slate-300 rounded-lg bg-white"
+                  />
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="px-4 py-2 bg-slate-100 rounded-xl font-semibold text-slate-700"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 bg-[#0284C7] hover:bg-[#0369A1] disabled:opacity-60 text-white rounded-xl font-semibold"
+                >
+                  {saving ? "Salvando..." : editingId ? "Salvar Alterações" : "Registrar Atividade"}
+                </button>
+              </div>
             </div>
-          </div>
-        ))}
-        {visitas.length === 0 && (
-          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
-            Nenhuma visita ou treinamento registrado ainda.
-          </div>
-        )}
-      </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
