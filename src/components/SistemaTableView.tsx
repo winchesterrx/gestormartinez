@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Plus,
   Search,
@@ -98,11 +99,15 @@ export function SistemaTableView({
   const [pendingChanges, setPendingChanges] = useState<Record<string, string>>({});
   const [savingQuick, setSavingQuick] = useState(false);
 
-  // Modais e menu de 3 pontos
+  // Modais e menu de 3 pontos (renderizado em Portal fixed z-[9999] para nunca ficar atrás de colunas sticky)
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingCliente, setEditingCliente] = useState<ClienteRow | null>(null);
   const [acessoTarget, setAcessoTarget] = useState<ClienteRow | null>(null);
-  const [openMenuId, setOpenMenuId] = useState<number | null>(null);
+  const [menuState, setMenuState] = useState<{
+    cliente: ClienteRow;
+    top: number;
+    left: number;
+  } | null>(null);
 
   useEffect(() => {
     if (initialTecnicoFilter) {
@@ -111,14 +116,42 @@ export function SistemaTableView({
     }
   }, [initialTecnicoFilter, onClearInitialTecnico]);
 
-  // Tecla ESC sai da tela cheia
+  // Tecla ESC fecha menu de ações, seletor de colunas ou sai da tela cheia
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && fullscreen) setFullscreen(false);
+      if (e.key === "Escape") {
+        if (menuState) setMenuState(null);
+        else if (showColPicker) setShowColPicker(false);
+        else if (fullscreen) setFullscreen(false);
+      }
+    }
+    function onResize() {
+      if (menuState) setMenuState(null);
     }
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [fullscreen]);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [fullscreen, menuState, showColPicker]);
+
+  function handleOpenRowMenu(c: ClienteRow, btnEl: HTMLButtonElement) {
+    if (menuState?.cliente.id === c.id) {
+      setMenuState(null);
+      return;
+    }
+    const rect = btnEl.getBoundingClientRect();
+    const menuWidth = 212;
+    const estHeight = 192;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top =
+      spaceBelow < estHeight && rect.top > estHeight
+        ? Math.max(8, rect.top - estHeight - 4)
+        : Math.min(window.innerHeight - estHeight - 8, rect.bottom + 4);
+    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
+    setMenuState({ cliente: c, top, left });
+  }
 
   async function loadClientes(force = false) {
     if (force) invalidateCache("/api/clientes");
@@ -290,7 +323,7 @@ export function SistemaTableView({
         });
       }
       setPendingChanges({});
-      await loadClientes();
+      await loadClientes(true);
     } finally {
       setSavingQuick(false);
     }
@@ -309,8 +342,8 @@ export function SistemaTableView({
       body: JSON.stringify({ situacao: nova, versao: c.versao }),
     });
     if (res.ok) {
-      setOpenMenuId(null);
-      await loadClientes();
+      setMenuState(null);
+      await loadClientes(true);
     } else {
       const d = await res.json();
       alert(d.error || "Falha ao alterar situação.");
@@ -327,8 +360,8 @@ export function SistemaTableView({
     }
     const res = await fetch(`/api/clientes/${c.id}`, { method: "DELETE" });
     if (res.ok) {
-      setOpenMenuId(null);
-      await loadClientes();
+      setMenuState(null);
+      await loadClientes(true);
     } else {
       const d = await res.json();
       alert(d.error || "Sem permissão para excluir.");
@@ -526,7 +559,7 @@ export function SistemaTableView({
 
           {/* Popover de Colunas */}
           {showColPicker && (
-            <div className="absolute right-0 top-10 z-40 w-64 bg-white border border-slate-200 rounded-xl shadow-2xl p-3 space-y-2">
+            <div className="absolute right-0 top-10 z-50 w-64 bg-white border border-slate-200 rounded-xl shadow-2xl p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-[#0F294A]">Colunas visíveis</span>
                 <button
@@ -768,6 +801,9 @@ export function SistemaTableView({
           </div>
         ) : (
           <div
+            onScroll={() => {
+              if (menuState) setMenuState(null);
+            }}
             className={`overflow-auto flex-1 ${
               fullscreen ? "max-h-[calc(100vh-110px)]" : "max-h-[calc(100vh-175px)]"
             }`}
@@ -860,59 +896,17 @@ export function SistemaTableView({
                           )}
 
                           <button
-                            onClick={() =>
-                              setOpenMenuId(openMenuId === c.id ? null : c.id)
-                            }
+                            type="button"
+                            onClick={(e) => handleOpenRowMenu(c, e.currentTarget)}
                             title="Mais ações"
-                            className="p-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600"
+                            className={`p-1.5 rounded-lg border transition-colors ${
+                              menuState?.cliente.id === c.id
+                                ? "border-[#0284C7] bg-sky-50 text-[#0284C7]"
+                                : "border-slate-200 bg-white hover:bg-slate-100 text-slate-600"
+                            }`}
                           >
                             <MoreVertical className="w-3.5 h-3.5" />
                           </button>
-
-                          {openMenuId === c.id && (
-                            <div className="absolute right-0 top-8 z-40 w-48 bg-white border border-slate-200 rounded-xl shadow-xl py-1 text-xs">
-                              <button
-                                onClick={() => {
-                                  setOpenMenuId(null);
-                                  onOpenFicha(c.id);
-                                }}
-                                className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700"
-                              >
-                                <Eye className="w-3.5 h-3.5 text-[#0284C7]" /> Consultar ficha completa
-                              </button>
-                              {user.permissoes.editar_clientes && (
-                                <button
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    setEditingCliente(c);
-                                    setShowFormModal(true);
-                                  }}
-                                  className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700"
-                                >
-                                  <Edit3 className="w-3.5 h-3.5 text-slate-600" /> Editar município
-                                </button>
-                              )}
-                              {user.permissoes.inativar_clientes && (
-                                <button
-                                  onClick={() => handleToggleSituacao(c)}
-                                  className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-amber-700"
-                                >
-                                  <Power className="w-3.5 h-3.5" />
-                                  {c.situacao === "ATIVO"
-                                    ? "Inativar município"
-                                    : "Reativar município"}
-                                </button>
-                              )}
-                              {user.permissoes.excluir_clientes && (
-                                <button
-                                  onClick={() => handleDeleteCliente(c)}
-                                  className="w-full px-3 py-2 text-left hover:bg-red-50 flex items-center gap-2 text-red-600 border-t border-slate-100"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" /> Excluir definitivamente
-                                </button>
-                              )}
-                            </div>
-                          )}
                         </div>
                       </div>
                     </td>
@@ -980,6 +974,75 @@ export function SistemaTableView({
         </div>
       </div>
 
+      {/* Menu Flutuante de Ações (Portal em document.body com z-[9999] — sempre acima da tabela e colunas sticky) */}
+      {menuState &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <>
+            <div
+              className="fixed inset-0 z-[9998]"
+              onClick={() => setMenuState(null)}
+            />
+            <div
+              style={{ top: menuState.top, left: menuState.left }}
+              className="fixed z-[9999] w-[212px] bg-white border border-slate-200 rounded-xl shadow-2xl py-1.5 text-xs"
+            >
+              <div className="px-3 py-1.5 border-b border-slate-100 mb-1">
+                <p className="text-[11px] font-bold text-[#0F294A] truncate">
+                  {menuState.cliente.entidade_nome}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const id = menuState.cliente.id;
+                  setMenuState(null);
+                  onOpenFicha(id);
+                }}
+                className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium"
+              >
+                <Eye className="w-3.5 h-3.5 text-[#0284C7]" /> Consultar ficha completa
+              </button>
+              {user.permissoes.editar_clientes && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = menuState.cliente;
+                    setMenuState(null);
+                    setEditingCliente(target);
+                    setShowFormModal(true);
+                  }}
+                  className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-slate-700 font-medium"
+                >
+                  <Edit3 className="w-3.5 h-3.5 text-slate-600" /> Editar município
+                </button>
+              )}
+              {user.permissoes.inativar_clientes && (
+                <button
+                  type="button"
+                  onClick={() => handleToggleSituacao(menuState.cliente)}
+                  className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 text-amber-700 font-medium"
+                >
+                  <Power className="w-3.5 h-3.5" />
+                  {menuState.cliente.situacao === "ATIVO"
+                    ? "Inativar município"
+                    : "Reativar município"}
+                </button>
+              )}
+              {user.permissoes.excluir_clientes && (
+                <button
+                  type="button"
+                  onClick={() => handleDeleteCliente(menuState.cliente)}
+                  className="w-full px-3 py-2 text-left hover:bg-red-50 flex items-center gap-2 text-red-600 font-medium border-t border-slate-100 mt-1 pt-2"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Excluir definitivamente
+                </button>
+              )}
+            </div>
+          </>,
+          document.body
+        )}
+
       {/* Modal Novo / Editar Município */}
       {showFormModal && (
         <ClienteFormModal
@@ -991,7 +1054,7 @@ export function SistemaTableView({
           onClose={() => setShowFormModal(false)}
           onSaved={() => {
             setShowFormModal(false);
-            loadClientes();
+            loadClientes(true);
           }}
         />
       )}
@@ -1004,7 +1067,7 @@ export function SistemaTableView({
           sistemaSigla={sistema.sigla}
           user={user}
           onClose={() => setAcessoTarget(null)}
-          onChanged={loadClientes}
+          onChanged={() => loadClientes(true)}
         />
       )}
     </div>
