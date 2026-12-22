@@ -210,11 +210,11 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
 
   return (
     <>
-      {/* Botão Flutuante Compacto na Lateral Direita (nunca corta texto) */}
+      {/* Botão Flutuante Discreto no Canto Inferior Direito (nunca cobre cards) */}
       <button
         onClick={() => setOpen((v) => !v)}
         title="Abrir lista de Ramais Internos"
-        className={`fixed top-[38%] right-3 z-40 group flex items-center gap-1.5 px-2.5 py-2 rounded-full border shadow-lg whitespace-nowrap transition-all duration-200 ${
+        className={`fixed bottom-4 right-4 z-40 group flex items-center gap-1.5 px-3 py-2 rounded-full border shadow-lg whitespace-nowrap transition-all duration-200 ${
           open
             ? "bg-[#0F294A] text-white border-slate-700"
             : "bg-white/95 backdrop-blur hover:bg-[#0F294A] text-[#0F294A] hover:text-white border-slate-200/90 hover:border-[#0F294A] shadow-slate-900/15"
@@ -242,9 +242,9 @@ export function RamaisFloatingWidget({ user }: { user: UserSession }) {
         />
       )}
 
-      {/* Modal Flutuante Clean & Moderno (posicionado no terço superior direito) */}
+      {/* Modal Flutuante Clean & Moderno (abre suavemente acima do botão) */}
       {open && (
-        <div className="fixed top-16 right-4 sm:right-6 z-50 w-[330px] sm:w-[375px] max-h-[78vh] bg-white rounded-2xl border border-slate-200/80 shadow-[0_24px_60px_-15px_rgba(15,41,74,0.28)] flex flex-col overflow-hidden">
+        <div className="fixed bottom-16 right-4 sm:right-5 z-50 w-[330px] sm:w-[375px] max-h-[75vh] bg-white rounded-2xl border border-slate-200/80 shadow-[0_24px_60px_-15px_rgba(15,41,74,0.28)] flex flex-col overflow-hidden">
           {/* Header Clean Branco */}
           <div className="px-4 pt-3.5 pb-3 border-b border-slate-100 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5">
