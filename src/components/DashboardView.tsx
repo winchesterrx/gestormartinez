@@ -29,6 +29,12 @@ import {
   Search,
   BookMarked,
   Clock,
+  ExternalLink,
+  RefreshCw,
+  Trophy,
+  ChevronDown,
+  ChevronUp,
+  Newspaper,
 } from "lucide-react";
 import type {
   ActiveView,
@@ -38,13 +44,17 @@ import type {
   TecnicoItem,
   UserSession,
 } from "@/types";
+import type { FlamengoFeedPayload } from "@/app/api/flamengo-news/route";
 import { formatDateTimeBR } from "@/lib/utils";
 import { cachedFetch, getCached, invalidateCache } from "@/lib/clientCache";
+import { isAbnerUser } from "@/lib/flamengoTheme";
 import { DashboardSkeleton } from "./LoadingSkeletons";
 
 interface DashboardProps {
   user: UserSession;
   refreshKey?: number;
+  flamengoTheme?: boolean;
+  onToggleFlamengoTheme?: () => void;
   onNavigate: (view: ActiveView) => void;
   onSelectTecnico: (tecId: number) => void;
   onOpenNewClient: (defaultSigla?: "SIS" | "SIE" | "SAS" | "SBB") => void;
@@ -172,18 +182,70 @@ const AVISO_STYLES: Record<
   },
 };
 
+function formatRelativeTimePT(iso: string): string {
+  try {
+    const diffMs = Date.now() - new Date(iso).getTime();
+    if (Number.isNaN(diffMs) || diffMs < 0) return "Agora";
+    const mins = Math.floor(diffMs / 60_000);
+    if (mins < 1) return "Agora";
+    if (mins < 60) return `há ${mins} min`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `há ${hours} h`;
+    const days = Math.floor(hours / 24);
+    if (days === 1) return "Ontem";
+    return `há ${days} dias`;
+  } catch {
+    return "";
+  }
+}
+
 export function DashboardView({
   user,
   refreshKey,
+  flamengoTheme = false,
+  onToggleFlamengoTheme,
   onNavigate,
   onSelectTecnico,
   onOpenNewClient,
   onOpenOrientacao,
 }: DashboardProps) {
+  const isAbner = isAbnerUser(user);
+  const flaActive = isAbner && flamengoTheme;
+
   const [data, setData] = useState<DashboardData | null>(() =>
     getCached<DashboardData>("/api/dashboard")
   );
   const [loading, setLoading] = useState(() => !getCached("/api/dashboard"));
+
+  // Feed exclusivo de notícias e jogos do Flamengo (somente carregado para abner.fontes)
+  const [flaFeed, setFlaFeed] = useState<FlamengoFeedPayload | null>(() =>
+    flaActive ? getCached<FlamengoFeedPayload>("/api/flamengo-news") : null
+  );
+  const [flaLoading, setFlaLoading] = useState(false);
+  const [flaExpanded, setFlaExpanded] = useState(false);
+  const [flaCollapsed, setFlaCollapsed] = useState(false);
+
+  async function loadFlamengoFeed(force = false) {
+    if (!flaActive) return;
+    setFlaLoading(true);
+    try {
+      const url = force ? "/api/flamengo-news?force=1" : "/api/flamengo-news";
+      if (force) invalidateCache("/api/flamengo-news");
+      const res = await cachedFetch<FlamengoFeedPayload>(url, { force });
+      if (res) setFlaFeed(res);
+    } catch {
+      // ignora silenciosamente se rede externa oscilar
+    } finally {
+      setFlaLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (flaActive) {
+      loadFlamengoFeed(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flaActive]);
 
   // Modal de Novo/Editar Aviso ou Orientação Passo a Passo (Admin / Líder)
   const canPostAviso = user.perfil === "ADMIN" || user.perfil === "LIDER";
@@ -366,7 +428,13 @@ export function DashboardView({
     : legacyOrientacoes;
   const firstName = user.nome.trim().split(/\s+/)[0] || user.nome;
 
+  const topFlaHeadline =
+    flaActive && flaFeed?.noticias?.[0]?.titulo
+      ? `Mengão ao vivo: ${flaFeed.noticias[0].titulo}`
+      : null;
+
   const rotatingPhrases = [
+    ...(topFlaHeadline ? [topFlaHeadline] : []),
     data.mensagemRotina,
     `${k.municipios_unicos ?? 0} municípios únicos e ${k.clientes_ativos ?? 0} vínculos ativos centralizados sob gestão do setor.`,
     "Consulte acessos protegidos, módulos por prefeitura e guias passo a passo em um único lugar.",
@@ -379,56 +447,139 @@ export function DashboardView({
 
   return (
     <div className="space-y-6 pb-16">
-      {/* CAPA FOTOGRÁFICA DE BOAS-VINDAS (Sem gradientes, sem brilhos artificiais — estética editorial) */}
-      <section className="relative overflow-hidden rounded-2xl border border-slate-200 shadow-sm min-h-[212px]">
-        {/* Fotografia arquitetônica real de fundo */}
+      {/* CAPA FOTOGRÁFICA DE BOAS-VINDAS (Tema Exclusivo Flamengo com Estádio + Escudo + Máscara para abner.fontes) */}
+      <section
+        className={`relative overflow-hidden rounded-2xl border shadow-sm min-h-[218px] ${
+          flaActive ? "border-[#C8102E]/40" : "border-slate-200"
+        }`}
+      >
+        {/* Faixa superior fina Rubro-Negra (exclusiva do tema Flamengo) */}
+        {flaActive && (
+          <div className="relative z-20 flex h-1.5 w-full">
+            <div className="w-1/2 bg-[#C8102E]" />
+            <div className="w-1/2 bg-[#111115]" />
+          </div>
+        )}
+
+        {/* Fotografia de fundo */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/images/hero-escritorio.jpg"
-          alt="Central de Gestão Técnica Martinez & Carvalho"
+          src={flaActive ? "/images/hero-flamengo.jpg" : "/images/hero-escritorio.jpg"}
+          alt={
+            flaActive
+              ? "Estádio Rubro-Negro — Central de Gestão Técnica"
+              : "Central de Gestão Técnica Martinez & Carvalho"
+          }
           className="absolute inset-0 w-full h-full object-cover object-center"
         />
-        {/* Véu fotográfico uniforme escuro para contraste limpo do texto */}
-        <div className="absolute inset-0 bg-[#0B1524]/60" />
 
-        <div className="relative p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6 min-h-[212px]">
-          {/* Esquerda: Título principal fixo + subtextos com transição limpa */}
+        {/* Máscara fotográfica por cima da imagem */}
+        {flaActive ? (
+          <>
+            {/* Máscara Rubro-Negra (carmesim + preto fosco para contraste nítido e clima de estádio) */}
+            <div
+              className="absolute inset-0"
+              style={{ backgroundColor: "rgba(150, 12, 28, 0.36)" }}
+            />
+            <div
+              className="absolute inset-0"
+              style={{ backgroundColor: "rgba(10, 8, 10, 0.56)" }}
+            />
+            {/* Escudo oficial em marca d'água discreta no fundo à direita */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/flamengo-escudo.png"
+              alt=""
+              aria-hidden="true"
+              className="pointer-events-none select-none hidden md:block absolute right-10 -bottom-6 w-48 h-48 object-contain opacity-[0.14]"
+            />
+          </>
+        ) : (
+          <div className="absolute inset-0 bg-[#0B1524]/60" />
+        )}
+
+        <div className="relative z-10 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6 min-h-[212px]">
+          {/* Esquerda: Escudo (só Abner) + Título principal fixo + subtextos animados */}
           <div className="space-y-3.5 max-w-2xl">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-200">
               <span>Fiorilli | Martinez &amp; Carvalho</span>
               <span className="text-slate-400">·</span>
               <span>{getTodayLabelPT()}</span>
+              {flaActive && (
+                <>
+                  <span className="text-red-400">·</span>
+                  <span className="text-red-300 font-bold">Nação Rubro-Negra</span>
+                </>
+              )}
             </div>
 
-            <div>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
-                {getGreetingByHour()}, {firstName}.
-              </h1>
+            <div className="flex items-start gap-4">
+              {flaActive && (
+                <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#111115]/85 border border-red-500/45 p-2 flex items-center justify-center shrink-0 shadow-lg mt-0.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/flamengo-escudo.png"
+                    alt="Escudo Clube de Regatas do Flamengo"
+                    className="w-full h-full object-contain drop-shadow"
+                  />
+                </div>
+              )}
 
-              {/* Subtexto animado (entra e sai trocando frases reais da operação) */}
-              <div className="mt-2.5 pl-3 border-l-2 border-sky-400 min-h-[24px] flex items-center overflow-hidden">
-                <p
-                  key={activePhraseIdx}
-                  className={`text-xs sm:text-sm text-slate-100 font-normal leading-relaxed ${
-                    phraseExiting ? "cm-phrase-exit" : "cm-phrase-enter"
+              <div className="min-w-0 flex-1">
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight">
+                  {getGreetingByHour()}, {firstName}.
+                </h1>
+
+                {/* Subtexto animado (entra e sai trocando frases reais da operação e manchete do Mengão) */}
+                <div
+                  className={`mt-2.5 pl-3 border-l-2 min-h-[24px] flex items-center overflow-hidden ${
+                    flaActive ? "border-[#E11D48]" : "border-sky-400"
                   }`}
                 >
-                  {rotatingPhrases[activePhraseIdx]}
-                </p>
+                  <p
+                    key={activePhraseIdx}
+                    className={`text-xs sm:text-sm text-slate-100 font-normal leading-relaxed ${
+                      phraseExiting ? "cm-phrase-exit" : "cm-phrase-enter"
+                    }`}
+                  >
+                    {rotatingPhrases[activePhraseIdx]}
+                  </p>
+                </div>
               </div>
             </div>
 
-            {/* Indicadores discretos + botão direto para Agenda */}
-            <div className="flex flex-wrap items-center gap-4 pt-1">
+            {/* Botão direto para Agenda + Indicadores das frases + Toggle discreto para o Abner */}
+            <div className="flex flex-wrap items-center gap-3.5 pt-1">
               <button
                 type="button"
                 onClick={() => onNavigate("agenda")}
-                className="cm-hero-cta inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold shadow-sm transition-colors"
+                className={
+                  flaActive
+                    ? "inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold bg-[#C8102E] hover:bg-[#A60D26] text-white shadow-sm transition-colors"
+                    : "cm-hero-cta inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-semibold shadow-sm transition-colors"
+                }
               >
                 <CalendarDays className="w-3.5 h-3.5" />
                 Abrir Agenda &amp; Viagens
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
+
+              {isAbner && onToggleFlamengoTheme && (
+                <button
+                  type="button"
+                  onClick={onToggleFlamengoTheme}
+                  className="cm-hero-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/15 text-[11px] font-semibold hover:bg-black/80 transition-colors"
+                  title="Alternar entre Tema Exclusivo Flamengo e Tema Padrão"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/flamengo-escudo.png"
+                    alt=""
+                    className="w-3.5 h-3.5 object-contain"
+                  />
+                  {flaActive ? "Tema Padrão" : "Ativar Tema Flamengo"}
+                </button>
+              )}
 
               <div className="flex items-center gap-1.5">
                 {rotatingPhrases.map((_, idx) => (
@@ -442,7 +593,9 @@ export function DashboardView({
                     title={`Frase ${idx + 1}`}
                     className={`h-1 rounded-full transition-all duration-300 ${
                       idx === activePhraseIdx
-                        ? "w-6 bg-white"
+                        ? flaActive
+                          ? "w-6 bg-[#E11D48]"
+                          : "w-6 bg-white"
                         : "w-2 bg-white/35 hover:bg-white/65"
                     }`}
                   />
@@ -452,7 +605,11 @@ export function DashboardView({
           </div>
 
           {/* Direita: Faixa sólida de números do setor */}
-          <div className="cm-hero-panel rounded-xl border border-white/15 divide-x divide-white/15 grid grid-cols-3 shrink-0 overflow-hidden">
+          <div
+            className={`cm-hero-panel rounded-xl border divide-x divide-white/15 grid grid-cols-3 shrink-0 overflow-hidden ${
+              flaActive ? "border-red-500/35" : "border-white/15"
+            }`}
+          >
             <button
               type="button"
               onClick={() => onNavigate("SIS")}
@@ -495,6 +652,168 @@ export function DashboardView({
           </div>
         </div>
       </section>
+
+      {/* PAINEL EXCLUSIVO: NOTÍCIAS & JOGOS DO FLAMENGO AO VIVO (Somente para abner.fontes!) */}
+      {flaActive && (
+        <section className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="h-1 w-full bg-[#C8102E]" />
+          <div className="bg-[#111115] text-white px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3 min-w-0">
+              <div className="flex items-center gap-2.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/flamengo-escudo.png"
+                  alt="Flamengo"
+                  className="w-7 h-7 object-contain shrink-0"
+                />
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm font-extrabold tracking-tight text-white">
+                      Central do Mengão
+                    </h2>
+                    <span className="px-2 py-0.5 rounded bg-[#C8102E] text-white text-[9.5px] font-extrabold uppercase tracking-wider">
+                      Ao vivo
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Notícias em tempo real e agenda do Flamengo — painel exclusivo do líder
+                  </p>
+                </div>
+              </div>
+
+              {/* Pílulas de Classificação + Último / Próximo Jogo da API ESPN */}
+              <div className="flex flex-wrap items-center gap-2">
+                {flaFeed?.classificacao && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 border border-white/10 text-[11px] font-bold text-amber-300">
+                    <Trophy className="w-3.5 h-3.5" />
+                    {flaFeed.classificacao}
+                  </span>
+                )}
+                {flaFeed?.ultimoJogo && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 border border-white/10 text-[11px] text-slate-200">
+                    <span
+                      className={`w-4 h-4 rounded text-[9.5px] font-extrabold inline-flex items-center justify-center ${
+                        flaFeed.ultimoJogo.resultado === "V"
+                          ? "bg-emerald-600 text-white"
+                          : flaFeed.ultimoJogo.resultado === "D"
+                            ? "bg-red-600 text-white"
+                            : "bg-amber-500 text-slate-950"
+                      }`}
+                    >
+                      {flaFeed.ultimoJogo.resultado}
+                    </span>
+                    <span className="font-bold">{flaFeed.ultimoJogo.placar}</span>
+                    <span className="text-slate-400">vs {flaFeed.ultimoJogo.adversario}</span>
+                  </span>
+                )}
+                {flaFeed?.proximoJogo && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#C8102E]/25 border border-[#C8102E]/50 text-[11px] text-red-100">
+                    <span className="font-bold text-red-300">Próx.:</span>
+                    <span className="font-semibold">
+                      {flaFeed.proximoJogo.mandante
+                        ? `FLA × ${flaFeed.proximoJogo.adversario}`
+                        : `${flaFeed.proximoJogo.adversario} × FLA`}
+                    </span>
+                    <span className="text-red-200/80">· {flaFeed.proximoJogo.dataLabel}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => loadFlamengoFeed(true)}
+                disabled={flaLoading}
+                title="Atualizar notícias do Flamengo"
+                className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${flaLoading ? "animate-spin" : ""}`} />
+                <span className="hidden sm:inline">Atualizar</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFlaCollapsed((v) => !v)}
+                className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 transition-colors"
+              >
+                {flaCollapsed ? (
+                  <>
+                    Expandir <ChevronDown className="w-3.5 h-3.5" />
+                  </>
+                ) : (
+                  <>
+                    Ocultar <ChevronUp className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {!flaCollapsed && (
+            <div className="p-4 space-y-3">
+              {flaLoading && (!flaFeed || flaFeed.noticias.length === 0) ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 animate-pulse">
+                  {[1, 2, 3, 4].map((i) => (
+                    <div key={i} className="h-24 rounded-xl bg-slate-100" />
+                  ))}
+                </div>
+              ) : flaFeed && flaFeed.noticias.length > 0 ? (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                    {flaFeed.noticias
+                      .slice(0, flaExpanded ? 8 : 4)
+                      .map((item) => (
+                        <a
+                          key={item.id}
+                          href={item.link}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="group rounded-xl border border-slate-200 hover:border-[#C8102E] bg-slate-50/70 hover:bg-red-50/30 transition-all overflow-hidden flex items-stretch"
+                        >
+                          <div className="w-1 shrink-0 bg-[#C8102E]" />
+                          <div className="p-3 flex-1 min-w-0 flex flex-col justify-between gap-2">
+                            <div className="flex items-center justify-between gap-2 text-[10px]">
+                              <span className="font-extrabold uppercase tracking-wide text-[#C8102E] truncate">
+                                {item.fonte}
+                              </span>
+                              <span className="text-slate-400 shrink-0">
+                                {formatRelativeTimePT(item.publicadoEm)}
+                              </span>
+                            </div>
+                            <p className="text-xs font-bold text-slate-900 group-hover:text-[#C8102E] leading-snug line-clamp-3 transition-colors">
+                              {item.titulo}
+                            </p>
+                            <span className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-slate-500 group-hover:text-[#C8102E]">
+                              Ler matéria <ExternalLink className="w-3 h-3" />
+                            </span>
+                          </div>
+                        </a>
+                      ))}
+                  </div>
+                  {flaFeed.noticias.length > 4 && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setFlaExpanded((v) => !v)}
+                        className="text-[11px] font-bold text-[#C8102E] hover:underline inline-flex items-center gap-1"
+                      >
+                        <Newspaper className="w-3.5 h-3.5" />
+                        {flaExpanded
+                          ? "Mostrar menos notícias"
+                          : `Ver mais notícias (${flaFeed.noticias.length})`}
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-500">
+                  Não foi possível carregar as notícias agora. Clique em <strong>Atualizar</strong> para tentar novamente.
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* BLOCO DUPLO SIMÉTRICO (50/50 alinhado com a grade de 4 sistemas abaixo): QUADRO DE AVISOS + ORIENTAÇÕES & GUIAS */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">

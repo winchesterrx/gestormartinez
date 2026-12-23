@@ -38,6 +38,11 @@ import {
 import type { ActiveView, ModuloItem, SistemaItem, TecnicoItem, UserSession } from "@/types";
 import { formatDateBR } from "@/lib/utils";
 import { clearAllCache, prefetchUrls } from "@/lib/clientCache";
+import {
+  getFlamengoThemePreference,
+  isAbnerUser,
+  setFlamengoThemePreference,
+} from "@/lib/flamengoTheme";
 import { AuthScreen } from "./AuthScreen";
 import { DashboardView } from "./DashboardView";
 import { SistemaTableView } from "./SistemaTableView";
@@ -90,6 +95,7 @@ export function AppShell() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
+  const [flamengoTheme, setFlamengoTheme] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const [sistemas, setSistemas] = useState<SistemaItem[]>([]);
@@ -255,6 +261,7 @@ export function AppShell() {
         setDarkMode(true);
         document.documentElement.classList.add("dark");
       }
+      setFlamengoTheme(getFlamengoThemePreference());
     } catch {
       // ignora
     }
@@ -545,6 +552,15 @@ export function AppShell() {
     ? modulos.filter((m) => m.sistema_id === globalTargetSys.id && m.ativo === 1)
     : [];
 
+  const isAbner = isAbnerUser(user);
+  const flamengoActive = isAbner && flamengoTheme;
+
+  function toggleFlamengoTheme() {
+    const next = !flamengoTheme;
+    setFlamengoTheme(next);
+    setFlamengoThemePreference(next);
+  }
+
   const pageMeta = VIEW_TITLES[view] || VIEW_TITLES.dashboard;
   const initials = user.nome
     .split(" ")
@@ -555,25 +571,45 @@ export function AppShell() {
 
   return (
     <div className="min-h-screen flex bg-[#F1F5F9]">
-      {/* Sidebar Desktop (Recolhível com transição suave) */}
+      {/* Sidebar Desktop (Recolhível com transição suave — Tema Rubro-Negro exclusivo para abner.fontes) */}
       <aside
-        className={`hidden md:flex flex-col bg-gradient-to-b from-[#0B1F3A] to-[#0F294A] text-slate-200 transition-all duration-200 shrink-0 border-r border-slate-800/80 ${
-          sidebarOpen ? "w-64" : "w-[72px]"
-        }`}
+        className={`hidden md:flex flex-col text-slate-200 transition-all duration-200 shrink-0 border-r ${
+          flamengoActive
+            ? "bg-[#111115] border-[#261419]"
+            : "bg-[#0F294A] border-slate-800/80"
+        } ${sidebarOpen ? "w-64" : "w-[72px]"}`}
       >
+        {/* Faixa fina vermelha no topo da sidebar no Tema Flamengo */}
+        {flamengoActive && <div className="h-1 w-full bg-[#C8102E] shrink-0" />}
+
         {/* Logo */}
         <div className="h-12 px-3 flex items-center justify-between border-b border-white/10">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-[#0284C7] flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4 text-white" />
-            </div>
+            {flamengoActive ? (
+              <div className="w-7 h-7 rounded-lg bg-[#1A1A20] border border-red-500/40 flex items-center justify-center shrink-0 p-0.5">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/flamengo-escudo.png"
+                  alt="CRF"
+                  className="w-5 h-5 object-contain"
+                />
+              </div>
+            ) : (
+              <div className="w-7 h-7 rounded-lg bg-[#0284C7] flex items-center justify-center shrink-0">
+                <ShieldCheck className="w-4 h-4 text-white" />
+              </div>
+            )}
             {sidebarOpen && (
               <div className="min-w-0 leading-tight">
-                <p className="text-[9px] font-bold tracking-widest text-sky-300 uppercase truncate">
+                <p
+                  className={`text-[9px] font-bold tracking-widest uppercase truncate ${
+                    flamengoActive ? "text-red-400" : "text-sky-300"
+                  }`}
+                >
                   FIORILLI | MARTINEZ
                 </p>
                 <p className="text-[11px] font-bold text-white truncate">
-                  Central Técnica
+                  {flamengoActive ? "Central Técnica · CRF" : "Central Técnica"}
                 </p>
               </div>
             )}
@@ -586,7 +622,11 @@ export function AppShell() {
             <button
               onClick={() => openGlobalNewClient()}
               title="Cadastrar Novo Município / Cliente"
-              className={`w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-[#0284C7] hover:bg-sky-500 text-white text-xs font-bold shadow-sm transition-colors`}
+              className={`w-full flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-white text-xs font-bold shadow-sm transition-colors ${
+                flamengoActive
+                  ? "bg-[#C8102E] hover:bg-[#A60D26]"
+                  : "bg-[#0284C7] hover:bg-sky-500"
+              }`}
             >
               <Plus className="w-4 h-4 shrink-0" />
               {sidebarOpen && <span className="truncate">Novo Município</span>}
@@ -617,7 +657,9 @@ export function AppShell() {
                       sidebarOpen ? "gap-2.5 px-3" : "justify-center px-0"
                     } py-2 rounded-xl text-xs font-medium transition-all ${
                       active
-                        ? "bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/10"
+                        ? flamengoActive
+                          ? "bg-[#C8102E] text-white font-semibold shadow-sm"
+                          : "bg-white/15 text-white font-semibold shadow-sm ring-1 ring-white/10"
                         : "text-slate-300 hover:bg-white/10 hover:text-white"
                     }`}
                   >
@@ -663,9 +705,23 @@ export function AppShell() {
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 md:hidden flex">
-          <div className="w-64 bg-[#0F294A] text-white flex flex-col h-full shadow-2xl">
+          <div
+            className={`w-64 text-white flex flex-col h-full shadow-2xl ${
+              flamengoActive ? "bg-[#111115]" : "bg-[#0F294A]"
+            }`}
+          >
             <div className="h-16 px-4 flex items-center justify-between border-b border-white/10">
-              <span className="text-xs font-bold tracking-wide">FIORILLI | MARTINEZ</span>
+              <span className="text-xs font-bold tracking-wide flex items-center gap-2">
+                {flamengoActive && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src="/images/flamengo-escudo.png"
+                    alt="CRF"
+                    className="w-5 h-5 object-contain"
+                  />
+                )}
+                FIORILLI | MARTINEZ
+              </span>
               <button onClick={() => setMobileMenuOpen(false)}>
                 <X className="w-5 h-5" />
               </button>
@@ -677,7 +733,9 @@ export function AppShell() {
                     setMobileMenuOpen(false);
                     openGlobalNewClient();
                   }}
-                  className="w-full py-2 px-3 rounded-xl bg-[#0284C7] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  className={`w-full py-2 px-3 rounded-xl text-white text-xs font-bold flex items-center justify-center gap-1.5 ${
+                    flamengoActive ? "bg-[#C8102E]" : "bg-[#0284C7]"
+                  }`}
                 >
                   <Plus className="w-4 h-4" /> Novo Município
                 </button>
@@ -695,7 +753,9 @@ export function AppShell() {
                     }}
                     className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs ${
                       view === item.id
-                        ? "bg-[#0284C7] text-white font-semibold"
+                        ? flamengoActive
+                          ? "bg-[#C8102E] text-white font-semibold"
+                          : "bg-[#0284C7] text-white font-semibold"
                         : "text-slate-200"
                     }`}
                   >
@@ -721,7 +781,11 @@ export function AppShell() {
       {/* Área Principal */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Header Compacto e Moderno */}
-        <header className="h-12 bg-white/95 backdrop-blur border-b border-slate-200/90 px-3 sm:px-4 flex items-center justify-between gap-2.5 sticky top-0 z-30">
+        <header
+          className={`h-12 bg-white/95 backdrop-blur border-b border-slate-200/90 px-3 sm:px-4 flex items-center justify-between gap-2.5 sticky top-0 z-30 ${
+            flamengoActive ? "border-t-2 border-t-[#C8102E]" : ""
+          }`}
+        >
           {/* Esquerda: Toggle Navbar + Título em 1 linha */}
           <div className="flex items-center gap-2.5 min-w-0">
             <button
@@ -827,14 +891,42 @@ export function AppShell() {
             )}
           </div>
 
-          {/* Direita: Botão Novo Município + Atualizar + Dark Mode + Sino + Perfil */}
+          {/* Direita: Botão Novo Município + Tema Flamengo (só Abner) + Atualizar + Dark Mode + Sino + Perfil */}
           <div className="flex items-center gap-1.5 shrink-0">
             {user.permissoes.cadastrar_clientes && (
               <button
                 onClick={() => openGlobalNewClient()}
-                className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-[11px] font-semibold transition-colors"
+                className={`hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-white text-[11px] font-semibold transition-colors ${
+                  flamengoActive
+                    ? "bg-[#C8102E] hover:bg-[#A60D26]"
+                    : "bg-[#0284C7] hover:bg-[#0369A1]"
+                }`}
               >
                 <Plus className="w-3.5 h-3.5" /> Novo Município
+              </button>
+            )}
+
+            {isAbner && (
+              <button
+                type="button"
+                onClick={toggleFlamengoTheme}
+                title={
+                  flamengoActive
+                    ? "Tema Flamengo ativo — clique para alternar para o tema padrão"
+                    : "Ativar Tema Exclusivo do Flamengo"
+                }
+                className={`p-1.5 rounded-lg border transition-all flex items-center gap-1 ${
+                  flamengoActive
+                    ? "bg-[#111115] border-[#C8102E] shadow-sm"
+                    : "bg-slate-50 border-slate-200 hover:bg-red-50 opacity-75 hover:opacity-100"
+                }`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/flamengo-escudo.png"
+                  alt="Tema Flamengo"
+                  className="w-4 h-4 object-contain"
+                />
               </button>
             )}
 
@@ -1018,12 +1110,22 @@ export function AppShell() {
             </div>
 
             <div className="flex items-center gap-1.5 pl-2 border-l border-slate-200">
-              <div className="w-7 h-7 rounded-full bg-[#0F294A] text-white text-[11px] font-bold flex items-center justify-center shrink-0">
+              <div
+                className={`w-7 h-7 rounded-full text-white text-[11px] font-bold flex items-center justify-center shrink-0 ${
+                  flamengoActive
+                    ? "bg-[#C8102E] ring-2 ring-[#111115]"
+                    : "bg-[#0F294A]"
+                }`}
+              >
                 {initials}
               </div>
               <div className="hidden md:block text-left leading-none">
                 <p className="text-[11px] font-bold text-slate-800">{user.nome}</p>
-                <p className="text-[9.5px] font-semibold text-[#0284C7] mt-0.5">
+                <p
+                  className={`text-[9.5px] font-semibold mt-0.5 ${
+                    flamengoActive ? "text-[#C8102E]" : "text-[#0284C7]"
+                  }`}
+                >
                   {ROLE_LABELS[user.perfil] || user.perfil}
                 </p>
               </div>
@@ -1051,6 +1153,8 @@ export function AppShell() {
             <DashboardView
               user={user}
               refreshKey={refreshKey}
+              flamengoTheme={flamengoActive}
+              onToggleFlamengoTheme={isAbner ? toggleFlamengoTheme : undefined}
               onNavigate={(v) => setView(v)}
               onSelectTecnico={(tecId) => {
                 setInitialTecFilter(tecId);

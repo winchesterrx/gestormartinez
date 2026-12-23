@@ -71,6 +71,12 @@
 html.dark .border-l-\[\#0284C7\] {
   border-left-color: #38bdf8 !important;
 }
+html.dark .border-t-\[\#C8102E\] {
+  border-top-color: #c8102e !important;
+}
+html.dark .text-\[\#C8102E\] {
+  color: #f87171 !important;
+}
 
 main > * {
   animation: cmFadeIn 0.22s ease-out;
