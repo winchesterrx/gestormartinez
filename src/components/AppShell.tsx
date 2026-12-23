@@ -450,8 +450,10 @@ export function AppShell() {
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
+    clearAllCache();
     setUser(null);
     setView("dashboard");
+    window.location.replace("/");
   }
 
   async function handleChangePassword(e: React.FormEvent) {

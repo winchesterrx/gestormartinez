@@ -99,6 +99,8 @@ export function EquipeView({
   const [edPerms, setEdPerms] = useState<Permissoes>(defaultPermissionsForRole("TECNICO"));
   const [edError, setEdError] = useState<string | null>(null);
   const [edSaving, setEdSaving] = useState(false);
+  const [showEdSenha, setShowEdSenha] = useState(false);
+  const [teamToast, setTeamToast] = useState<string | null>(null);
 
   function openNewModal() {
     setNome("");
@@ -123,6 +125,7 @@ export function EquipeView({
     setEdPerfil(p);
     setEdPerms(resolvePermissions(p, t.usuario_permissoes));
     setEdError(null);
+    setShowEdSenha(false);
   }
 
   async function handleAdd(e: React.FormEvent) {
@@ -216,7 +219,15 @@ export function EquipeView({
           return;
         }
       }
+      const senhaFoiAlterada = Boolean(edSenha.trim());
+      const nomeSalvo = accessTarget.nome;
       setAccessTarget(null);
+      setTeamToast(
+        senhaFoiAlterada
+          ? `Acesso de ${nomeSalvo} salvo! Nova senha definida e conta desbloqueada.`
+          : `Cadastro e permissões de ${nomeSalvo} atualizados com sucesso.`
+      );
+      setTimeout(() => setTeamToast(null), 6000);
       onReload();
     } finally {
       setEdSaving(false);
@@ -268,6 +279,19 @@ export function EquipeView({
           </button>
         )}
       </div>
+
+      {teamToast && (
+        <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-xs font-semibold flex items-center justify-between gap-2">
+          <span>{teamToast}</span>
+          <button
+            type="button"
+            onClick={() => setTeamToast(null)}
+            className="text-emerald-700 hover:text-emerald-950"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Cards da Equipe */}
       <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -659,17 +683,26 @@ export function EquipeView({
                       ? "Nova Senha (opcional)"
                       : "Senha Inicial (mín. 8) *"}
                   </label>
-                  <input
-                    type="password"
-                    name="tecnico_nova_senha"
-                    autoComplete="new-password"
-                    required={!accessTarget.usuario_id}
-                    minLength={8}
-                    value={edSenha}
-                    onChange={(e) => setEdSenha(e.target.value)}
-                    placeholder={accessTarget.usuario_id ? "Manter atual" : "••••••••"}
-                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showEdSenha ? "text" : "password"}
+                      name="tecnico_nova_senha"
+                      autoComplete="new-password"
+                      required={!accessTarget.usuario_id}
+                      minLength={8}
+                      value={edSenha}
+                      onChange={(e) => setEdSenha(e.target.value)}
+                      placeholder={accessTarget.usuario_id ? "Manter atual" : "••••••••"}
+                      className="w-full px-3 pr-14 py-2 text-xs border border-slate-300 rounded-lg"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowEdSenha((v) => !v)}
+                      className="absolute right-2 top-1.5 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 hover:text-slate-800 rounded"
+                    >
+                      {showEdSenha ? "Ocultar" : "Ver"}
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">

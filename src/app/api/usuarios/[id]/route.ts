@@ -62,6 +62,7 @@ export async function PATCH(
   if (d.nova_senha) {
     fields.push("senha_hash = ?");
     params.push(hashPassword(d.nova_senha));
+    fields.push("tentativas_login = 0, bloqueado_ate = NULL");
   }
 
   if (fields.length > 0) {
@@ -72,12 +73,16 @@ export async function PATCH(
   await logAudit({
     usuarioId: auth.user.id,
     usuarioNome: auth.user.nome,
-    operacao: "ALTERACAO_USUARIO",
+    operacao: d.nova_senha ? "REDEFINICAO_SENHA" : "ALTERACAO_USUARIO",
     entidade: "USUARIOS",
     registroId: userId,
-    valorNovo: d.situacao ? `Situação: ${d.situacao}` : "Cadastro/permissões atualizados",
+    valorNovo: d.nova_senha
+      ? "Senha redefinida pelo administrador (tentativas zeradas)"
+      : d.situacao
+        ? `Situação: ${d.situacao}`
+        : "Cadastro/permissões atualizados",
   });
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, senhaAlterada: Boolean(d.nova_senha) });
 }
 

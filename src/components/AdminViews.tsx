@@ -514,6 +514,30 @@ export function AdministracaoView({
     loadUsers();
   }
 
+  async function resetUserPassword(u: { id: number; nome: string; login: string }) {
+    const nova = window.prompt(
+      `Digite a nova senha para ${u.nome} (${u.login}) — mínimo 8 caracteres:`
+    );
+    if (!nova) return;
+    if (nova.trim().length < 8) {
+      setMsg("A nova senha deve ter no mínimo 8 caracteres.");
+      return;
+    }
+    setMsg(null);
+    const res = await fetch(`/api/usuarios/${u.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nova_senha: nova.trim() }),
+    });
+    const d = await res.json();
+    if (!res.ok) {
+      setMsg(d.error || "Erro ao redefinir senha.");
+      return;
+    }
+    setMsg(`Senha de ${u.nome} (${u.login}) redefinida e conta desbloqueada com sucesso!`);
+    loadUsers();
+  }
+
   async function createModulo(e: React.FormEvent) {
     e.preventDefault();
     setMsg(null);
@@ -713,14 +737,24 @@ export function AdministracaoView({
                       {formatDateTimeBR(u.ultimo_acesso)}
                     </td>
                     <td className="px-4 py-2.5 text-right">
-                      {u.id !== user.id && (
+                      <div className="inline-flex items-center gap-1.5">
                         <button
-                          onClick={() => toggleUserStatus(u.id, u.situacao)}
-                          className="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100 font-semibold"
+                          type="button"
+                          onClick={() => resetUserPassword(u)}
+                          className="px-2.5 py-1 rounded border border-sky-300 bg-sky-50 hover:bg-sky-100 text-[#0284C7] font-semibold"
                         >
-                          {u.situacao === "ATIVO" ? "Bloquear" : "Ativar"}
+                          Redefinir senha
                         </button>
-                      )}
+                        {u.id !== user.id && (
+                          <button
+                            type="button"
+                            onClick={() => toggleUserStatus(u.id, u.situacao)}
+                            className="px-2.5 py-1 rounded border border-slate-300 hover:bg-slate-100 font-semibold"
+                          >
+                            {u.situacao === "ATIVO" ? "Bloquear" : "Ativar"}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
